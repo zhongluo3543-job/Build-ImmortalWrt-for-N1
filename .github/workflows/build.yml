@@ -114,7 +114,7 @@ jobs:
           import shutil
 
           roots = list(
-              Path("firmware/bin/targets/armsr?armv8").glob("*rootfs.tar.gz")
+              Path("firmware/bin/targets/armsr/armv8").glob("*rootfs.tar.gz")
           )
           if len(roots) != 1:
               raise SystemExit(

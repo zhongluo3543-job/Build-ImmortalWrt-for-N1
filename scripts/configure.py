@@ -51,7 +51,7 @@ else:
     if len(candidates) != 1:
         raise SystemExit(
             "无法自动确定 honk 包名。检测结果："
-            + (", ".join(sorted(candidates)) or "未找到 LuCI 软件包名，")
+            + (", ".join(sorted(candidates)) or "未找到 LuCI 软件包")
             + "\n请在工作流 honk_package 输入实际包名。"
             + "\n如果该仓库是软件包集合，可以输入多个包名，用空格分隔。"
             + "\n如果没有 OpenWrt Makefile，需要另外添加打包文件。"
@@ -59,8 +59,8 @@ else:
     packages = sorted(candidates)
 
 for package in packages:
-    if not re.fullmatch(r"[A-Za-z0-9_-+]+", package):
-        raise SystemExit(f"非济软件包名称：{package}")
+    if not re.fullmatch(r"[A-Za-z0-9_.+-]+", package):
+        raise SystemExit(f"非法软件包名称：{package}")
 
 info.mkdir(exist_ok=True)
 selection.write_text("\n".join(packages) + "\n")
@@ -68,10 +68,10 @@ selection.write_text("\n".join(packages) + "\n")
 config = [
     "CONFIG_TARGET_armsr=y",
     "CONFIG_TARGET_armsr_armv8=y",
-    "CONFIG_TARGET_armsr?armv8_DEVICE_generic=y",
+    "CONFIG_TARGET_armsr_armv8_DEVICE_generic=y",
     "CONFIG_TARGET_ROOTFS_TARGZ=y",
     "# CONFIG_TARGET_ROOTFS_EXT4FS is not set",
-    "# CONFIG_TARGET_ROOTFS_SQUATHDFS is not set",
+    "# CONFIG_TARGET_ROOTFS_SQUASHFS is not set",
     "CONFIG_DEVEL=y",
     "CONFIG_CCACHE=y",
     f'CONFIG_CCACHE_DIR="{(root / ".ccache").resolve()}"',
