@@ -1,0 +1,124 @@
+#!/bin/sh
+set -eu
+
+# 固定主路由接口布局；不沿用打包模板的接口分配。
+cat > /etc/config/network <<'EOF'
+config interface 'loopback'
+        option device 'lo'
+        option proto 'static'
+        option ipaddr '127.0.0.1'
+        option netmask '255.0.0.0'
+
+config device 'lan_bridge'
+        option name 'br-lan'
+        option type 'bridge'
+        list ports 'eth0'
+
+config interface 'lan'
+        option device 'br-lan'
+        option proto 'static'
+        option ipaddr '192.168.10.1'
+        option netmask '255.255.255.0'
+
+config interface 'wan'
+        option proto 'dhcp'
+EOF
+
+cat > /etc/config/firewall <<'EOF'
+config defaults
+        option input 'REJECT'
+        option output 'ACCEPT'
+        option forward 'REJECT'
+        option synflood_protect '1'
+
+config zone
+        option name 'lan'
+        list network 'lan'
+        option input 'ACCEPT'
+        option output 'ACCEPT'
+        option forward 'ACCEPT'
+
+config zone
+        option name 'wan'
+        list network 'wan'
+        option input 'REJECT'
+        option output 'ACCEPT'
+        option forward 'REJECT'
+        option masq '1'
+        option mtu_fix '1'
+
+config forwarding
+        option src 'lan'
+        option dest 'wan'
+
+config rule
+        option name 'Allow-DHCP-Renew'
+        option src 'wan'
+        option proto 'udp'
+        option dest_port '68'
+        option family 'ipv4'
+        option target 'ACCEPT'
+EOF
+
+uci -q delete dhcp.lan || true
+uci set dhcp.lan='dhcp'
+uci set dhcp.lan.interface='lan'
+uci set dhcp.lan.start='100'
+uci set dhcp.lan.limit='100'
+uci set dhcp.lan.leasetime='12h'
+uci set dhcp.lan.ignore='0'
+
+uci -q delete dhcp.wan || true
+uci set dhcp.wan='dhcp'
+uci set dhcp.wan.interface='wan'
+uci set dhcp.wan.ignore='1'
+
+# 单独配置文件通过 dnsmasq 的 confdir 显式加载。
+mkdir -p /etc/dnsmasq.d
+uci set 'dhcp.@dnsmasq[0].confdir=/etc/dnsmasq.d'
+uci set 'dhcp.@dnsmasq[0].cachesize=10000'
+cat > /etc/dnsmasq.d/90-stale-cache.conf <<'EOF'
+use-stale-cache=86400
+EOF
+uci commit dhcp
+
+mkdir -p /etc/hotplug.d/net
+cat > /etc/hotplug.d/net/90-n1-wan <<'EOF'
+#!/bin/sh
+
+[ "$ACTION" = "add" ] || exit 0
+iface="${INTERFACE:-${DEVICENAME:-}}"
+[ -n "$iface" ] || exit 0
+
+driver="$(readlink -f "/sys/class/net/$iface/device/driver" 2>/dev/null)"
+driver="${driver##*/}"
+
+case "$driver" in
+    ax88179*)
+        [ "$(uci -q get network.wan.device)" = "$iface" ] && exit 0
+        uci set network.wan.device="$iface"
+        uci commit network
+        logger -t n1-wan "AX88179 assigned to WAN: $iface"
+        ubus call network reload >/dev/null 2>&1 || true
+        ;;
+esac
+EOF
+chmod +x /etc/hotplug.d/net/90-n1-wan
+
+cat > /etc/init.d/n1-wan-detect <<'EOF'
+#!/bin/sh /etc/rc.common
+START=95
+
+start() {
+    for path in /sys/class/net/*; do
+        [ -e "$path" ] || continue
+        ACTION=add INTERFACE="${path##*/}" \
+            /bin/sh /etc/hotplug.d/net/90-n1-wan
+    done
+}
+EOF
+
+chmod +x /etc/init.d/n1-wan-detect
+/etc/init.d/n1-wan-detect enable
+
+exit 0

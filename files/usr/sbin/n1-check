@@ -1,0 +1,37 @@
+#!/bin/sh
+
+printf '=== Kernel ===\n'
+uname -a
+
+printf '\n=== Network drivers ===\n'
+for path in /sys/class/net/*; do
+    [ -e "$path" ] || continue
+    driver="$(readlink -f "$path/device/driver" 2>/dev/null)"
+    printf '%s: %s\n' "${path##*/}" "${driver##*/}"
+done
+
+printf '\n=== USB devices ===\n'
+for path in /sys/bus/usb/devices/*; do
+    [ -f "$path/idVendor" ] || continue
+    printf '%s:%s %s\n' \
+        "$(cat "$path/idVendor")" \
+        "$(cat "$path/idProduct")" \
+        "$(cat "$path/product" 2>/dev/null)"
+done
+
+printf '\n=== Wireless PHYs ===\n'
+iw phy 2>&1
+
+printf '\n=== Wireless configuration ===\n'
+uci -q show wireless
+
+printf '\n=== Driver messages ===\n'
+dmesg | grep -iE \
+    'brcm|firmware|8811|8821|rtw|ax88179|cfg80211|wlan' | tail -n 80
+
+printf '\n=== DNS configuration check ===\n'
+dnsmasq --test --conf-file=/dev/null \
+    --conf-dir=/etc/dnsmasq.d 2>&1
+
+printf '\n=== WAN ===\n'
+ubus call network.interface.wan status
