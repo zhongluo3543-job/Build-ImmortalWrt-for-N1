@@ -105,7 +105,7 @@ jobs:
         working-directory: firmware
         run: |
           set -o pipefail
-          make -j"$(nproc)" 2>&1 | tee ../build-info/build.log
+          make -j1 2>&1 | tee ../build-info/build.log
 
       - name: Collect root filesystem
         run: |
