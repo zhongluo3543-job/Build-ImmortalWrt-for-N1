@@ -46,6 +46,8 @@ if "--verify" in sys.argv:
     ]
     if "CONFIG_BRCMFMAC_SDIO=y" not in enabled:
         missing.append("BRCMFMAC_SDIO(SDIO)")
+    if "CONFIG_DRIVER_11AC_SUPPORT=y" not in enabled:
+        missing.append("DRIVER_11AC_SUPPORT")
     if missing:
         raise SystemExit(
             "软件包不存在或依赖不满足：" + ", ".join(missing)
