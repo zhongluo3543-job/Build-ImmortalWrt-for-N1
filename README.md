@@ -92,3 +92,10 @@ kmod-brcmfmac、kmod-rtw88-8821cu 等内核包。
 
 正式长期使用前，建议把源码、feeds、honk 和打包 Action
 固定到经过验证的提交，并记录实际可用的内核版本。
+
+## Additional feeds and N1 drivers
+
+- Registers `kenzok8/small-package` as the `small_package` OpenWrt feed and installs its feed definitions during the build. Feed packages become available to the build; only packages selected in the firmware configuration are actually compiled into the image.
+- Explicitly selects the N1 BCM43455 SDIO stack: `kmod-brcmfmac`, `CONFIG_BRCMFMAC_SDIO=y`, `cypress-firmware-43455-sdio`, and `brcmfmac-nvram-43455-sdio`.
+- Explicitly selects common USB Ethernet support: `kmod-usb-net`, CDC Ethernet/NCM, ASIX AX88179, and Realtek RTL8152 drivers.
+- The final N1 image still obtains its boot kernel from `ophub/kernel` via the Amlogic packager. The ImmortalWrt package selection does not rebuild or alter that external kernel; the final kernel must provide the matching Meson DWMAC and USB/Wi-Fi modules. The built image must be checked for module/kernel ABI compatibility before being treated as validated.
