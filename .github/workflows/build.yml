@@ -92,6 +92,9 @@ jobs:
             https://github.com/jerrykuku/luci-theme-argon.git \
             package/luci-theme-argon
 
+      - name: Patch Amlogic installer
+        run: python3 scripts/patch-amlogic-installer.py
+
       - name: Configure
         env:
           HONK_PACKAGE: ${{ inputs.honk_package || '' }}
@@ -164,6 +167,11 @@ jobs:
               "usr/sbin/n1-check",
           }
           missing = required - names
+          btrfs_tools = {"usr/bin/mkfs.btrfs", "usr/sbin/mkfs.btrfs"}
+          if not (names & btrfs_tools):
+              missing.add("mkfs.btrfs (provided by btrfs-progs)")
+          if "usr/bin/btrfs" not in names and "usr/sbin/btrfs" not in names:
+              missing.add("btrfs (provided by btrfs-progs)")
           if missing:
               raise SystemExit(f"Rootfs is missing required files: {sorted(missing)}")
           Path("rootfs").mkdir(exist_ok=True)
