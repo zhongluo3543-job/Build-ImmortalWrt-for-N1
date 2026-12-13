@@ -17,7 +17,7 @@ config device 'lan_bridge'
 config interface 'lan'
         option device 'br-lan'
         option proto 'static'
-        option ipaddr '192.168.10.1'
+        option ipaddr '192.168.3.1'
         option netmask '255.255.255.0'
 
 config interface 'wan'
@@ -120,5 +120,9 @@ EOF
 
 chmod +x /etc/init.d/n1-wan-detect
 /etc/init.d/n1-wan-detect enable
+
+# Use Argon as the default LuCI theme.
+uci -q set luci.main.mediaurlbase='/luci-static/argon'
+uci commit luci
 
 exit 0
