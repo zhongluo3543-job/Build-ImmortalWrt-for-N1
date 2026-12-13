@@ -33,7 +33,7 @@
 
 ## small-package feed
 
-构建时注册并安装 `kenzok8/small-package` feed。该仓库的软件包会进入 OpenWrt 软件包索引；只有在 `scripts/configure.py` 中选中的包才会实际编译进固件，不会无差别编译仓库内全部软件包。
+构建时注册并更新 `kenzok8/small-package` feed。为避免 OpenWrt 25.12 对整个 feed 执行 `install -a` 时引入大量无关软件包及 Kconfig 循环依赖，工作流只安装 `.config` 实际选择的软件包及其依赖；未选择的软件包不会参与编译。
 
 ## honk
 
