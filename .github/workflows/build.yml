@@ -82,7 +82,6 @@ jobs:
           grep -q '^src-git small_package ' feeds.conf.default || \
             echo 'src-git small_package https://github.com/kenzok8/small-package.git' >> feeds.conf.default
           ./scripts/feeds update -a
-          ./scripts/feeds install -a
           git clone --depth 1 --recurse-submodules \
             https://github.com/kenzok8/openwrt-honk.git \
             package/community-honk
@@ -102,6 +101,8 @@ jobs:
           chmod +x firmware/files/usr/sbin/n1-check
           python3 scripts/configure.py
           cd firmware
+          # Install only selected packages from feeds, not every package in small-package.
+          python3 ../scripts/install-selected-feeds.py
           # Explicitly enable the N1 Meson DWMAC controller in the ARM64 config.
           grep -q '^CONFIG_STMMAC_ETH=y$' target/linux/armsr/config-6.12 || \
             echo 'CONFIG_STMMAC_ETH=y' >> target/linux/armsr/config-6.12
