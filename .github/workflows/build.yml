@@ -83,6 +83,12 @@ jobs:
           git clone --depth 1 --recurse-submodules \
             https://github.com/kenzok8/openwrt-honk.git \
             package/community-honk
+          git clone --depth 1 \
+            https://github.com/ophub/luci-app-amlogic.git \
+            package/luci-app-amlogic
+          git clone --depth 1 --branch master \
+            https://github.com/jerrykuku/luci-theme-argon.git \
+            package/luci-theme-argon
 
       - name: Configure
         env:
