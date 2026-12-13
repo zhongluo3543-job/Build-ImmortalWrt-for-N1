@@ -153,19 +153,25 @@ jobs:
               shutil.copy2(manifest, info / manifest.name)
           PY
 
+      - name: Upload root filesystem artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: n1-rootfs
+          path: rootfs/*rootfs.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Package N1 image
         id: pack
         uses: ophub/amlogic-s9xxx-openwrt@main
         with:
           openwrt_path: rootfs/*rootfs.tar.gz
-          openwrt_board: n1
+          openwrt_board: s905d
           openwrt_kernel: ${{ inputs.kernel }}
           kernel_repo: ophub/kernel
           kernel_usage: stable
 
       - name: Prepare release
-        env:
-          OUTPUT_DIR: ${{ env.PACKAGED_OUTPUTPATH }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -173,7 +179,7 @@ jobs:
           import os
           import shutil
 
-          output = os.environ.get("OUTPUT_DIR", "")
+          output = os.environ.get("PACKAGED_OUTPUTPATH", "")
           if os.environ.get("PACKAGED_STATUS") != "success" or not output:
               raise SystemExit("N1 packager did not report a successful output directory")
           source = Path(output)
