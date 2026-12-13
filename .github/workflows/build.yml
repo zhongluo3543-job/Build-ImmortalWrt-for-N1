@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/build.yml
+      - scripts/patch-amlogic-installer.py
   workflow_dispatch:
     inputs:
       source_ref:
