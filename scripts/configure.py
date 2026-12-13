@@ -7,13 +7,31 @@ root = Path("firmware")
 info = Path("build-info")
 selection = info / "honk-packages.txt"
 
+base_packages = [
+    "luci", "wifi-scripts", "luci-theme-argon", "luci-app-amlogic",
+    "wpad-mesh-openssl", "hostapd-common", "wpa-cli",
+    "rpcd", "rpcd-mod-ucode", "bash", "blkid", "block-mount",
+    "curl", "dosfstools", "e2fsprogs", "fdisk", "jq", "losetup",
+    "lsblk", "parted", "perl", "pv", "uuidgen",
+    "perl-http-date", "perlbase-file", "perlbase-getopt",
+    "perlbase-time", "perlbase-unicode", "perlbase-utf8",
+    "python3-ctypes", "python3-logging", "python3-yaml",
+    "bsdtar", "pigz", "nano", "vim", "attr", "btrfs-progs",
+    "chattr", "f2fs-tools", "f2fsck", "mkf2fs", "xfs-fsck",
+    "xfs-mkfs", "acpid", "coremark", "coreutils-base64",
+    "coreutils-dd", "coreutils-df", "coreutils-nohup",
+    "coreutils-tail", "coreutils-timeout", "coreutils-touch",
+    "coreutils-tr", "coreutils-truncate", "gawk", "getopt",
+    "lm-sensors", "tar", "zoneinfo-america", "zoneinfo-asia",
+    "zoneinfo-core", "zoneinfo-europe",
+]
+
+
 if "--verify" in sys.argv:
     enabled = set((root / ".config").read_text().splitlines())
     required = selection.read_text().split()
-    required += [
-        "luci",
+    required += base_packages + [
         "luci-i18n-base-zh-cn",
-        "wpad-basic-mbedtls",
         "dnsmasq",
     ]
     missing = [
@@ -77,7 +95,8 @@ config = [
     f'CONFIG_CCACHE_DIR="{(root / ".ccache").resolve()}"',
     "CONFIG_PACKAGE_luci=y",
     "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y",
-    "CONFIG_PACKAGE_wpad-basic-mbedtls=y",
+    "CONFIG_PACKAGE_wpad-mesh-openssl=y",
+    "# CONFIG_PACKAGE_wpad-basic-mbedtls is not set",
     "# CONFIG_PACKAGE_wpad-basic-openssl is not set",
     "# CONFIG_PACKAGE_wpad-basic-wolfssl is not set",
     "# CONFIG_PACKAGE_wpad-mini is not set",
@@ -90,5 +109,6 @@ config = [
     "CONFIG_PACKAGE_ca-bundle=y",
 ]
 
+config += [f"CONFIG_PACKAGE_{package}=y" for package in base_packages]
 config += [f"CONFIG_PACKAGE_{package}=y" for package in packages]
 (root / ".config").write_text("\n".join(config) + "\n")
