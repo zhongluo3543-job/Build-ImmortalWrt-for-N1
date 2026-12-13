@@ -78,6 +78,9 @@ jobs:
       - name: Prepare packages
         working-directory: firmware
         run: |
+          # Register small-package as a real OpenWrt feed before feed update/install.
+          grep -q '^src-git small_package ' feeds.conf.default || \
+            echo 'src-git small_package https://github.com/kenzok8/small-package.git' >> feeds.conf.default
           ./scripts/feeds update -a
           ./scripts/feeds install -a
           git clone --depth 1 --recurse-submodules \
