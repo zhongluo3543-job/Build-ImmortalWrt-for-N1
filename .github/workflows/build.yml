@@ -109,6 +109,8 @@ jobs:
           git -C firmware rev-parse HEAD > build-info/immortalwrt.commit
           git -C firmware/package/community-honk rev-parse HEAD \
             > build-info/honk.commit
+          git -C firmware/feeds/small_package rev-parse HEAD \
+            > build-info/small-package.commit
           cp firmware/.config build-info/firmware.config
 
       - name: Download sources
@@ -238,6 +240,7 @@ jobs:
               "firmware.config",
               "immortalwrt.commit",
               "honk.commit",
+              "small-package.commit",
               "honk-packages.txt",
           ):
               shutil.copy2(Path("build-info") / name, destination / name)
