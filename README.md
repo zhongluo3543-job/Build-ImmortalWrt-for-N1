@@ -26,6 +26,7 @@
 - 默认安装 wifi-scripts，提供完整的无线配置管理脚本。
 - 默认安装 Argon 主题，并设置为 LuCI 默认主题。
 - 默认集成 Ophub Amlogic Service（luci-app-amlogic），提供 eMMC 安装、固件/内核更新及配置备份恢复功能。
+- Amlogic Service 的固件更新源指向本项目 GitHub Releases（标签前缀 n1-、文件后缀 .img.gz）；内核更新源指向 ophub/kernel 的 kernel_stable。
 - 不预置无线名称与密码，首次启动后通过 LuCI 配置。
 - 上级网络不能与 LAN 使用同一个网段。
 - PPPoE 不在本项目的默认上网配置中。
