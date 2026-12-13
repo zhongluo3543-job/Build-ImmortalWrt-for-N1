@@ -43,6 +43,8 @@ if "--verify" in sys.argv:
         package for package in required
         if f"CONFIG_PACKAGE_{package}=y" not in enabled
     ]
+    if "CONFIG_BRCMFMAC_SDIO=y" not in enabled:
+        missing.append("BRCMFMAC_SDIO(SDIO)")
     if missing:
         raise SystemExit(
             "软件包不存在或依赖不满足：" + ", ".join(missing)
