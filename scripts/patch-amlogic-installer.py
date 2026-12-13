@@ -1,6 +1,6 @@
 from pathlib import Path
 
-plugin = Path("firmware/package/luci-app-amlogic/Makefile")
+plugin = Path("firmware/package/luci-app-amlogic/luci-app-amlogic/Makefile")
 installer = Path("firmware/package/luci-app-amlogic/luci-app-amlogic/root/usr/sbin/openwrt-install-amlogic")
 
 if not plugin.is_file():
