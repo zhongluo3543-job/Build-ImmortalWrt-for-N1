@@ -10,7 +10,7 @@ selection = info / "honk-packages.txt"
 base_packages = [
     "luci", "wifi-scripts", "luci-theme-argon", "luci-app-amlogic",
     # N1 onboard BCM43455 SDIO wireless + common USB Ethernet adapters.
-    "kmod-brcmfmac", "brcmfmac-firmware-43455-sdio",
+    "kmod-brcmfmac", "cypress-firmware-43455-sdio",
     "brcmfmac-nvram-43455-sdio",
     "kmod-usb-net", "kmod-usb-net-cdc-ether", "kmod-usb-net-cdc-ncm",
     "kmod-usb-net-asix-ax88179", "kmod-usb-net-rtl8152",
@@ -101,6 +101,7 @@ config = [
     "CONFIG_PACKAGE_luci=y",
     "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y",
     "CONFIG_PACKAGE_wpad-mesh-openssl=y",
+    "CONFIG_BRCMFMAC_SDIO=y",
     "# CONFIG_PACKAGE_wpad-basic-mbedtls is not set",
     "# CONFIG_PACKAGE_wpad-basic-openssl is not set",
     "# CONFIG_PACKAGE_wpad-basic-wolfssl is not set",
