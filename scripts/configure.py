@@ -14,6 +14,7 @@ base_packages = [
     "brcmfmac-nvram-43455-sdio",
     "kmod-usb-net", "kmod-usb-net-cdc-ether", "kmod-usb-net-cdc-ncm",
     "kmod-usb-net-asix-ax88179", "kmod-usb-net-rtl8152",
+    "kmod-rtw88-8821cu", "kmod-rtl8xxxu",
     "wpad-mesh-openssl", "hostapd-common", "wpa-cli",
     "rpcd", "rpcd-mod-ucode", "bash", "blkid", "block-mount",
     "curl", "dosfstools", "e2fsprogs", "fdisk", "jq", "losetup",
