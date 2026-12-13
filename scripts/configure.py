@@ -104,6 +104,7 @@ config = [
     "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y",
     "CONFIG_PACKAGE_wpad-mesh-openssl=y",
     "CONFIG_BRCMFMAC_SDIO=y",
+    "CONFIG_DRIVER_11AC_SUPPORT=y",
     "# CONFIG_PACKAGE_wpad-basic-mbedtls is not set",
     "# CONFIG_PACKAGE_wpad-basic-openssl is not set",
     "# CONFIG_PACKAGE_wpad-basic-wolfssl is not set",
