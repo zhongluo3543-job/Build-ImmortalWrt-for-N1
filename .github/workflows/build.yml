@@ -112,19 +112,45 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import shutil
+          import tarfile
 
-          roots = list(
-              Path("firmware/bin/targets/armsr/armv8").glob("*rootfs.tar.gz")
+          target = Path("firmware/bin/targets/armsr/armv8")
+          info = Path("build-info")
+          info.mkdir(exist_ok=True)
+          listing = "\n".join(
+              f"{p.name}\t{p.stat().st_size} bytes"
+              for p in sorted(target.glob("*")) if p.is_file()
           )
-          if len(roots) != 1:
-              raise SystemExit(
-                  f"Expected one ARM64 rootfs, found {len(roots)}"
-              )
-          Path("rootfs").mkdir(exist_ok=True)
-          shutil.copy2(roots[0], Path("rootfs") / roots[0].name)
+          print("ARM64 build outputs:\n" + (listing or "(none)"))
+          (info / "target-files.txt").write_text(listing + "\n")
 
-          for manifest in roots[0].parent.glob("*.manifest"):
-              shutil.copy2(manifest, Path("build-info") / manifest.name)
+          # image.mk can emit shared and per-device rootfs archives.
+          # Prefer the generic device archive with its device package set.
+          roots = sorted(target.glob("*rootfs.tar.gz"))
+          generic = [p for p in roots if p.name.endswith("-generic-rootfs.tar.gz")]
+          candidates = generic if generic else roots
+          if len(candidates) != 1:
+              raise SystemExit(
+                  "Expected one generic ARM64 rootfs or one unambiguous fallback; "
+                  f"found: {[p.name for p in roots]}"
+              )
+          rootfs = candidates[0]
+          with tarfile.open(rootfs, "r:gz") as archive:
+              names = {m.name.removeprefix("./").rstrip("/") for m in archive}
+          required = {
+              "etc/openwrt_release",
+              "etc/uci-defaults/99-n1-router",
+              "usr/sbin/n1-check",
+          }
+          missing = required - names
+          if missing:
+              raise SystemExit(f"Rootfs is missing required files: {sorted(missing)}")
+          Path("rootfs").mkdir(exist_ok=True)
+          shutil.copy2(rootfs, Path("rootfs") / rootfs.name)
+          print(f"Selected rootfs: {rootfs}")
+
+          for manifest in target.glob("*.manifest"):
+              shutil.copy2(manifest, info / manifest.name)
           PY
 
       - name: Package N1 image
@@ -138,9 +164,8 @@ jobs:
           kernel_usage: stable
 
       - name: Prepare release
-        if: steps.pack.outputs.openwrt_outcome == 'success'
         env:
-          OUTPUT_DIR: ${{ steps.pack.outputs.openwrt_path }}
+          OUTPUT_DIR: ${{ env.PACKAGED_OUTPUTPATH }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -148,7 +173,12 @@ jobs:
           import os
           import shutil
 
-          source = Path(os.environ["OUTPUT_DIR"])
+          output = os.environ.get("OUTPUT_DIR", "")
+          if os.environ.get("PACKAGED_STATUS") != "success" or not output:
+              raise SystemExit("N1 packager did not report a successful output directory")
+          source = Path(output)
+          if not source.is_dir():
+              raise SystemExit(f"N1 output directory does not exist: {source}")
           destination = Path("release")
           destination.mkdir(exist_ok=True)
 
@@ -184,7 +214,6 @@ jobs:
           PY
 
       - name: Publish release
-        if: steps.pack.outputs.openwrt_outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
