@@ -19,10 +19,13 @@
 
 ## 默认网络
 
-- 板载 eth0：LAN，192.168.10.1。
+- 板载 eth0：LAN，192.168.3.1。
 - AX88179：WAN，DHCP 自动获取地址。
 - LAN DHCP：192.168.10.100—199。
 - 仅提供基础 IPv4 NAT 主路由配置。
+- 默认安装 wifi-scripts，提供完整的无线配置管理脚本。
+- 默认安装 Argon 主题，并设置为 LuCI 默认主题。
+- 默认集成 Ophub Amlogic Service（luci-app-amlogic），提供 eMMC 安装、固件/内核更新及配置备份恢复功能。
 - 不预置无线名称与密码，首次启动后通过 LuCI 配置。
 - 上级网络不能与 LAN 使用同一个网段。
 - PPPoE 不在本项目的默认上网配置中。
