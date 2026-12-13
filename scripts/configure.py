@@ -28,7 +28,7 @@ base_packages = [
     "coreutils-dd", "coreutils-df", "coreutils-nohup",
     "coreutils-tail", "coreutils-timeout", "coreutils-touch",
     "coreutils-tr", "coreutils-truncate", "gawk", "getopt",
-    "lm-sensors", "tar", "zoneinfo-america", "zoneinfo-asia",
+    "lm-sensors", "zoneinfo-america", "zoneinfo-asia",
     "zoneinfo-core", "zoneinfo-europe",
 ]
 
