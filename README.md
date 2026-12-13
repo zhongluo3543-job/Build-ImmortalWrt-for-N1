@@ -63,6 +63,7 @@ DNS 缓存无法让已经断开的互联网恢复连接。
 - 内置 BCM43455 SDIO：`kmod-brcmfmac`、`CONFIG_BRCMFMAC_SDIO=y`、
   `cypress-firmware-43455-sdio`、`brcmfmac-nvram-43455-sdio`。
 - USB 网卡通用层、CDC-Ether/NCM、ASIX AX88179、Realtek RTL8152 内核包。
+- USB 无线网卡：`kmod-rtw88-8821cu`（覆盖 RTL8811CU/RTL8821CU 系列）及 `kmod-rtl8xxxu`。
 - N1 板载 Meson DWMAC 有线控制器由最终 Amlogic 内核提供。
 
 **重要限制：**这些 kmod 在 ImmortalWrt 根文件系统构建时选择和编译，
