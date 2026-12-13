@@ -9,6 +9,11 @@ selection = info / "honk-packages.txt"
 
 base_packages = [
     "luci", "wifi-scripts", "luci-theme-argon", "luci-app-amlogic",
+    # N1 onboard BCM43455 SDIO wireless + common USB Ethernet adapters.
+    "kmod-brcmfmac", "brcmfmac-firmware-43455-sdio",
+    "brcmfmac-nvram-43455-sdio",
+    "kmod-usb-net", "kmod-usb-net-cdc-ether", "kmod-usb-net-cdc-ncm",
+    "kmod-usb-net-asix-ax88179", "kmod-usb-net-rtl8152",
     "wpad-mesh-openssl", "hostapd-common", "wpa-cli",
     "rpcd", "rpcd-mod-ucode", "bash", "blkid", "block-mount",
     "curl", "dosfstools", "e2fsprogs", "fdisk", "jq", "losetup",
