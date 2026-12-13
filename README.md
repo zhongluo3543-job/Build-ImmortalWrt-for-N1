@@ -31,6 +31,10 @@
 - 上级网络不能与 LAN 使用同一个网段。
 - PPPoE 不在本项目的默认上网配置中。
 
+## small-package feed
+
+构建时注册并安装 `kenzok8/small-package` feed。该仓库的软件包会进入 OpenWrt 软件包索引；只有在 `scripts/configure.py` 中选中的包才会实际编译进固件，不会无差别编译仓库内全部软件包。
+
 ## honk
 
 来源：https://github.com/kenzok8/openwrt-honk
@@ -50,23 +54,25 @@ dnsmasq 缓存最多 10000 条记录。
 DNS 缓存无法让已经断开的互联网恢复连接。
 若 honk 接管 DNS，需要保证其转发链路仍使用该 dnsmasq 实例。
 
-## N1 内核与无线
+## N1 内核与网卡驱动
 
 本项目使用 ImmortalWrt 的 armsr/armv8 根文件系统，
-通过 ophub/amlogic-s9xxx-openwrt 打包为 N1 镜像。
+再由 ophub/amlogic-s9xxx-openwrt 使用 `ophub/kernel` 提供的内核打包为 N1 镜像。
 
-打包器使用的 Amlogic 内核与 ImmortalWrt 官方内核不同。
-因此，不直接混装官方 kmod-usb-net-asix-ax88179、
-kmod-brcmfmac、kmod-rtw88-8821cu 等内核包。
+编译配置中已明确选择：
+- 内置 BCM43455 SDIO：`kmod-brcmfmac`、`CONFIG_BRCMFMAC_SDIO=y`、
+  `cypress-firmware-43455-sdio`、`brcmfmac-nvram-43455-sdio`。
+- USB 网卡通用层、CDC-Ether/NCM、ASIX AX88179、Realtek RTL8152 内核包。
+- N1 板载 Meson DWMAC 有线控制器由最终 Amlogic 内核提供。
 
-最终镜像需要提供：
-- AX88179 驱动。
-- N1 内置无线的驱动、设备树和对应固件。
-- RTL8811CU 对应驱动，例如支持该设备的 rtw88_8821cu。
+**重要限制：**这些 kmod 在 ImmortalWrt 根文件系统构建时选择和编译，
+而最终启动内核来自独立的 `ophub/kernel`。两边的内核版本/ABI 必须一致；
+仅在根文件系统配置中选择 kmod，并不能自动保证它们能被 Ophub 内核加载。
+因此构建后还必须核对最终镜像的 `uname -r`、模块 vermagic 和驱动文件。
 
-这些组件是否存在，必须检查实际选用的打包内核。
-若缺少驱动，需要调整内核来源或单独构建匹配的内核模块。
-本项目没有把该项标为已验证。
+本项目当前还没有在最终 N1 镜像中验证所有驱动的 ABI 匹配。
+RTL8811CU（USB Wi-Fi）驱动也需要由最终内核/匹配模块另行提供；
+它不是 N1 板载 BCM43455 SDIO 驱动。
 
 启动后通过 SSH 执行：
     n1-check
@@ -93,9 +99,3 @@ kmod-brcmfmac、kmod-rtw88-8821cu 等内核包。
 正式长期使用前，建议把源码、feeds、honk 和打包 Action
 固定到经过验证的提交，并记录实际可用的内核版本。
 
-## Additional feeds and N1 drivers
-
-- Registers `kenzok8/small-package` as the `small_package` OpenWrt feed and installs its feed definitions during the build. Feed packages become available to the build; only packages selected in the firmware configuration are actually compiled into the image.
-- Explicitly selects the N1 BCM43455 SDIO stack: `kmod-brcmfmac`, `CONFIG_BRCMFMAC_SDIO=y`, `cypress-firmware-43455-sdio`, and `brcmfmac-nvram-43455-sdio`.
-- Explicitly selects common USB Ethernet support: `kmod-usb-net`, CDC Ethernet/NCM, ASIX AX88179, and Realtek RTL8152 drivers.
-- The final N1 image still obtains its boot kernel from `ophub/kernel` via the Amlogic packager. The ImmortalWrt package selection does not rebuild or alter that external kernel; the final kernel must provide the matching Meson DWMAC and USB/Wi-Fi modules. The built image must be checked for module/kernel ABI compatibility before being treated as validated.
