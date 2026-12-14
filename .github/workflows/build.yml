@@ -61,7 +61,7 @@ env:
   HONK_REF: 8fbcf0317dfcb56270281523196eb6b7f3d6897c
   AMLOGIC_REF: 006da042e401d381f793f48c4db0fbf3db7106ab
   ARGON_REF: a21343ea7f5817e7aaacdab27dc729864590c417
-  PACKAGER_REF: 57230c295951abe0fcf93e1c9df08e392f6346a
+  PACKAGER_REF: 57230c295951abe0f0cf93e1c9df08e392f6346a
 
 jobs:
   build:
@@ -154,15 +154,13 @@ jobs:
         working-directory: firmware
         run: |
           set -euo pipefail
-          # Register small-package as a real OpenWrt feed before feed update/install.
-          grep -q '^src-git small_package ' feeds.conf.default || \
-            echo 'src-git small_package https://github.com/kenzok8/small-package.git' >> feeds.conf.default
+          # Pin the feed in the configuration itself. This lets scripts/feeds
+          # fetch the exact commit and keeps its generated metadata consistent.
+          sed -i \
+            "s#^src-git small_package .*#src-git small_package https://github.com/kenzok8/small-package.git^${SMALL_PACKAGE_REF}#" \
+            feeds.conf.default
+          grep -q "^src-git small_package .*\^${SMALL_PACKAGE_REF}$" feeds.conf.default
           ./scripts/feeds update -a
-
-          # The feed is updated first so OpenWrt creates its normal feed metadata;
-          # then move it to the recorded commit for reproducible package selection.
-          git -C feeds/small_package fetch --no-tags --depth=1 origin "${SMALL_PACKAGE_REF}"
-          git -C feeds/small_package checkout -q --detach "${SMALL_PACKAGE_REF}"
 
           clone_at() {
             local directory="$1"
