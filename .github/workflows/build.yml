@@ -4,135 +4,259 @@ on:
   push:
     branches: [main]
     paths:
-      - .github/workflows/build.yml
-      - scripts/patch-amlogic-installer.py
+      - ".github/workflows/**"
+      - "scripts/**"
+      - "files/**"
+      - "RELEASE-NOTES.md"
   workflow_dispatch:
     inputs:
       source_ref:
         description: "ImmortalWrt 25.12 分支、标签或提交"
         default: "openwrt-25.12"
         required: true
+        type: string
       honk_package:
         description: "honk 包名；留空则自动检测唯一的 LuCI 插件"
         default: ""
         required: false
+        type: string
       kernel:
         description: "ophub 提供的 N1 内核系列"
         default: "6.12.y"
         required: true
+        type: string
+      build_jobs:
+        description: "OpenWrt 编译并行度；N1 默认 2，优先稳定性"
+        default: "2"
+        required: true
+        type: choice
+        options:
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+      publish_release:
+        description: "构建成功后发布 GitHub Release（push 到 main 始终发布）"
+        default: true
+        required: false
+        type: boolean
 
+# The build only needs to read the repository. Release publication gets write
+# permission in its dedicated job below.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: n1-${{ github.ref }}
+  group: n1-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  TZ: Asia/Shanghai
+  SOURCE_REF: ${{ inputs.source_ref || 'openwrt-25.12' }}
+  HONK_PACKAGE: ${{ inputs.honk_package || '' }}
+  KERNEL: ${{ inputs.kernel || '6.12.y' }}
+  BUILD_JOBS: ${{ inputs.build_jobs || '2' }}
+  # Pin external sources so a successful build can be reproduced later.
+  SMALL_PACKAGE_REF: 4e282261541ec0934617cdea74d37c1de93da4da
+  HONK_REF: 8fbcf0317dfcb56270281523196eb6b7f3d6897c
+  AMLOGIC_REF: 006da042e401d381f793f48c4db0fbf3db7106ab
+  ARGON_REF: a21343ea7f5817e7aaacdab27dc729864590c417
+  PACKAGER_REF: 57230c295951abe0fcf93e1c9df08e392f6346a
 
 jobs:
   build:
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 360
-    env:
-      TZ: Asia/Shanghai
-
     steps:
       - name: Checkout project
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate project scripts
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/*.py
+          sh -n files/etc/uci-defaults/99-n1-router files/usr/sbin/n1-check
+
+      - name: Validate workflow inputs
+        run: |
+          set -euo pipefail
+          case "${BUILD_JOBS}" in
+            1|2|3|4) ;;
+            *) echo "Unsupported build_jobs: ${BUILD_JOBS}" >&2; exit 1 ;;
+          esac
+          case "${KERNEL}" in
+            ""|*[!A-Za-z0-9._-]*)
+              echo "Invalid kernel series: ${KERNEL}" >&2
+              exit 1
+              ;;
+          esac
 
       - name: Checkout ImmortalWrt
         uses: actions/checkout@v4
         with:
           repository: immortalwrt/immortalwrt
-          ref: ${{ inputs.source_ref || 'openwrt-25.12' }}
+          ref: ${{ env.SOURCE_REF }}
           path: firmware
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Resolve source revision
+        id: source
+        working-directory: firmware
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          epoch="$(git show -s --format=%ct HEAD)"
+          {
+            echo "commit=${commit}"
+            echo "epoch=${epoch}"
+          } >> "${GITHUB_OUTPUT}"
+          echo "SOURCE_DATE_EPOCH=${epoch}" >> "${GITHUB_ENV}"
+          git show -s --format='Source: %H%nDate: %cI%nSubject: %s' HEAD
 
       - name: Install dependencies
         run: |
+          set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential clang flex bison g++ gawk \
+          sudo apt-get install --no-install-recommends -y \
+            build-essential clang flex bison g++ gawk ccache \
             gcc-multilib g++-multilib gettext git \
-            libncurses-dev libssl-dev python3 \
+            libncurses-dev libssl-dev libelf-dev python3 \
             python3-setuptools python3-pyelftools \
             rsync swig unzip zlib1g-dev file wget curl \
             patch xz-utils zstd jq qemu-utils \
             dosfstools uuid-runtime parted btrfs-progs
           mkdir -p firmware/dl firmware/.ccache build-info
+          ccache --max-size=2G
 
       - name: Restore downloads
         uses: actions/cache@v4
         with:
           path: firmware/dl
-          key: n1-dl-${{ runner.os }}-${{ inputs.source_ref || 'openwrt-25.12' }}-${{ github.run_id }}
+          key: n1-dl-${{ runner.os }}-${{ steps.source.outputs.commit }}
           restore-keys: |
-            n1-dl-${{ runner.os }}-${{ inputs.source_ref || 'openwrt-25.12' }}-
             n1-dl-${{ runner.os }}-
 
       - name: Restore compiler cache
         uses: actions/cache@v4
         with:
           path: firmware/.ccache
-          key: n1-ccache-${{ runner.os }}-${{ inputs.source_ref || 'openwrt-25.12' }}-${{ github.run_id }}
+          key: n1-ccache-${{ runner.os }}-${{ steps.source.outputs.commit }}-${{ hashFiles('scripts/**', 'files/**') }}
           restore-keys: |
-            n1-ccache-${{ runner.os }}-${{ inputs.source_ref || 'openwrt-25.12' }}-
+            n1-ccache-${{ runner.os }}-${{ steps.source.outputs.commit }}-
+            n1-ccache-${{ runner.os }}-
 
       - name: Prepare packages
         working-directory: firmware
         run: |
+          set -euo pipefail
           # Register small-package as a real OpenWrt feed before feed update/install.
           grep -q '^src-git small_package ' feeds.conf.default || \
             echo 'src-git small_package https://github.com/kenzok8/small-package.git' >> feeds.conf.default
           ./scripts/feeds update -a
-          git clone --depth 1 --recurse-submodules \
-            https://github.com/kenzok8/openwrt-honk.git \
-            package/community-honk
-          git clone --depth 1 \
-            https://github.com/ophub/luci-app-amlogic.git \
-            package/luci-app-amlogic
-          git clone --depth 1 --branch master \
-            https://github.com/jerrykuku/luci-theme-argon.git \
-            package/luci-theme-argon
+
+          # The feed is updated first so OpenWrt creates its normal feed metadata;
+          # then move it to the recorded commit for reproducible package selection.
+          git -C feeds/small_package fetch --no-tags --depth=1 origin "${SMALL_PACKAGE_REF}"
+          git -C feeds/small_package checkout -q --detach "${SMALL_PACKAGE_REF}"
+
+          clone_at() {
+            local directory="$1"
+            local url="$2"
+            local ref="$3"
+            mkdir -p "${directory}"
+            git -C "${directory}" init -q
+            git -C "${directory}" remote add origin "${url}"
+            git -C "${directory}" fetch --no-tags --depth=1 origin "${ref}"
+            git -C "${directory}" checkout -q --detach FETCH_HEAD
+          }
+
+          clone_at package/community-honk \
+            https://github.com/kenzok8/openwrt-honk.git "${HONK_REF}"
+          git -C package/community-honk submodule update --init --recursive --depth=1
+
+          clone_at package/luci-app-amlogic \
+            https://github.com/ophub/luci-app-amlogic.git "${AMLOGIC_REF}"
+          clone_at package/luci-theme-argon \
+            https://github.com/jerrykuku/luci-theme-argon.git "${ARGON_REF}"
 
       - name: Patch Amlogic installer
         run: python3 scripts/patch-amlogic-installer.py
 
       - name: Configure
-        env:
-          HONK_PACKAGE: ${{ inputs.honk_package || '' }}
         run: |
-          cp -a files firmware/files
+          set -euo pipefail
+          rm -rf firmware/files
+          mkdir -p firmware/files
+          cp -a files/. firmware/files/
           chmod +x firmware/files/etc/uci-defaults/99-n1-router
           chmod +x firmware/files/usr/sbin/n1-check
           python3 scripts/configure.py
           cd firmware
           # Install only selected packages from feeds, not every package in small-package.
           python3 ../scripts/install-selected-feeds.py
-          # Explicitly enable the N1 Meson DWMAC controller in the ARM64 config.
-          grep -q '^CONFIG_STMMAC_ETH=y$' target/linux/armsr/config-6.12 || \
-            echo 'CONFIG_STMMAC_ETH=y' >> target/linux/armsr/config-6.12
-          grep -q '^CONFIG_DWMAC_MESON=y$' target/linux/armsr/config-6.12 || \
-            echo 'CONFIG_DWMAC_MESON=y' >> target/linux/armsr/config-6.12
+
+          # Enable the N1 Meson DWMAC controller for every ARM64 kernel config
+          # shipped by the selected ImmortalWrt revision.
+          mapfile -t arm_configs < <(
+            find target/linux/armsr -maxdepth 1 -type f -name 'config-*' -print | sort
+          )
+          if (( ${#arm_configs[@]} == 0 )); then
+            echo "No ARM64 kernel config found under target/linux/armsr" >&2
+            exit 1
+          fi
+          for kernel_config in "${arm_configs[@]}"; do
+            grep -q '^CONFIG_STMMAC_ETH=y$' "${kernel_config}" || \
+              echo 'CONFIG_STMMAC_ETH=y' >> "${kernel_config}"
+            grep -q '^CONFIG_DWMAC_MESON=y$' "${kernel_config}" || \
+              echo 'CONFIG_DWMAC_MESON=y' >> "${kernel_config}"
+          done
+
           make defconfig
+          for kernel_config in "${arm_configs[@]}"; do
+            grep -q '^CONFIG_STMMAC_ETH=y$' "${kernel_config}"
+            grep -q '^CONFIG_DWMAC_MESON=y$' "${kernel_config}"
+          done
           cd ..
           python3 scripts/configure.py --verify
-          git -C firmware rev-parse HEAD > build-info/immortalwrt.commit
-          git -C firmware/package/community-honk rev-parse HEAD \
-            > build-info/honk.commit
-          git -C firmware/feeds/small_package rev-parse HEAD \
-            > build-info/small-package.commit
+
+          immortalwrt_commit="$(git -C firmware rev-parse HEAD)"
+          honk_commit="$(git -C firmware/package/community-honk rev-parse HEAD)"
+          small_package_commit="$(git -C firmware/feeds/small_package rev-parse HEAD)"
+          amlogic_commit="$(git -C firmware/package/luci-app-amlogic rev-parse HEAD)"
+          argon_commit="$(git -C firmware/package/luci-theme-argon rev-parse HEAD)"
+          printf '%s\n' "${immortalwrt_commit}" > build-info/immortalwrt.commit
+          printf '%s\n' "${honk_commit}" > build-info/honk.commit
+          printf '%s\n' "${small_package_commit}" > build-info/small-package.commit
+          cat > build-info/dependencies.txt <<EOF
+          source_ref=${SOURCE_REF}
+          immortalwrt=${immortalwrt_commit}
+          small-package=${small_package_commit}
+          honk=${honk_commit}
+          luci-app-amlogic=${amlogic_commit}
+          luci-theme-argon=${argon_commit}
+          amlogic-s9xxx-openwrt=${PACKAGER_REF}
+          EOF
           cp firmware/.config build-info/firmware.config
 
       - name: Download sources
         working-directory: firmware
-        run: make download -j8
+        run: make download -j"$(nproc)"
 
       - name: Compile
         working-directory: firmware
+        env:
+          MAKE_JOBS: ${{ env.BUILD_JOBS }}
         run: |
           set -o pipefail
+          echo "Compiling with ${MAKE_JOBS} parallel job(s)"
           # Keep the full compiler/package-install diagnostics. OpenWrt's default
           # quiet output hides the actual cause of failures at package/install.
-          make -j1 V=s 2>&1 | tee ../build-info/build.log
+          make -j"${MAKE_JOBS}" V=s 2>&1 | tee ../build-info/build.log
 
       - name: Collect root filesystem
         run: |
@@ -144,6 +268,9 @@ jobs:
           target = Path("firmware/bin/targets/armsr/armv8")
           info = Path("build-info")
           info.mkdir(exist_ok=True)
+          if not target.is_dir():
+              raise SystemExit(f"Target output directory does not exist: {target}")
+
           listing = "\n".join(
               f"{p.name}\t{p.stat().st_size} bytes"
               for p in sorted(target.glob("*")) if p.is_file()
@@ -177,6 +304,7 @@ jobs:
               missing.add("btrfs (provided by btrfs-progs)")
           if missing:
               raise SystemExit(f"Rootfs is missing required files: {sorted(missing)}")
+
           Path("rootfs").mkdir(exist_ok=True)
           shutil.copy2(rootfs, Path("rootfs") / rootfs.name)
           print(f"Selected rootfs: {rootfs}")
@@ -191,15 +319,16 @@ jobs:
           name: n1-rootfs
           path: rootfs/*rootfs.tar.gz
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
+          compression-level: 0
 
       - name: Package N1 image
         id: pack
-        uses: ophub/amlogic-s9xxx-openwrt@main
+        uses: ophub/amlogic-s9xxx-openwrt@57230c295951abe0f0cf93e1c9df08e392f6346a
         with:
           openwrt_path: rootfs/*rootfs.tar.gz
           openwrt_board: s905d
-          openwrt_kernel: ${{ inputs.kernel || '6.12.y' }}
+          openwrt_kernel: ${{ env.KERNEL }}
           kernel_repo: ophub/kernel
           kernel_usage: stable
 
@@ -210,7 +339,8 @@ jobs:
           name: n1-firmware-image
           path: ${{ env.PACKAGED_OUTPUTPATH }}/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
+          compression-level: 0
 
       - name: Prepare release
         if: env.PACKAGED_STATUS == 'success'
@@ -239,7 +369,7 @@ jobs:
               raise SystemExit("N1 packager did not produce an image")
 
           checksums = []
-          for image in images:
+          for image in sorted(images):
               target = destination / image.name
               shutil.copy2(image, target)
               digest = hashlib.sha256()
@@ -257,21 +387,22 @@ jobs:
               "immortalwrt.commit",
               "honk.commit",
               "small-package.commit",
+              "dependencies.txt",
+              "target-files.txt",
               "honk-packages.txt",
           ):
               shutil.copy2(Path("build-info") / name, destination / name)
           PY
 
-      - name: Publish release
+      - name: Upload release bundle
         if: env.PACKAGED_STATUS == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          tag="n1-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" release/* \
-            --title "N1 ImmortalWrt ${tag}" \
-            --notes-file RELEASE-NOTES.md
+        uses: actions/upload-artifact@v4
+        with:
+          name: n1-release-bundle
+          path: release/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
       - name: Upload build logs
         if: always()
@@ -279,4 +410,43 @@ jobs:
         with:
           name: n1-build-info
           path: build-info/
-          retention-days: 7
+          if-no-files-found: warn
+          retention-days: 14
+
+  release:
+    needs: build
+    if: >-
+      needs.build.result == 'success' &&
+      (github.event_name != 'workflow_dispatch' || inputs.publish_release)
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download release bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: n1-release-bundle
+          path: release
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mapfile -t assets < <(find release -maxdepth 1 -type f -print | sort)
+          if (( ${#assets[@]} == 0 )); then
+            echo "Release bundle is empty" >&2
+            exit 1
+          fi
+          tag="n1-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "${tag}" "${assets[@]}" \
+            --title "N1 ImmortalWrt ${tag}" \
+            --notes-file RELEASE-NOTES.md
