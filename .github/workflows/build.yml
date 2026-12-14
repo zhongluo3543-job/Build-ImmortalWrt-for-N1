@@ -8,6 +8,13 @@ on:
       - "scripts/**"
       - "files/**"
       - "RELEASE-NOTES.md"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/**"
+      - "scripts/**"
+      - "files/**"
+      - "RELEASE-NOTES.md"
   workflow_dispatch:
     inputs:
       source_ref:
@@ -64,14 +71,14 @@ env:
   PACKAGER_REF: 57230c295951abe0f0cf93e1c9df08e392f6346a
 
 jobs:
-  build:
+  validate:
+    if: ${{ github.event_name == 'pull_request' }}
     permissions:
       contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
     steps:
       - name: Checkout project
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -80,23 +87,72 @@ jobs:
           set -euo pipefail
           python3 -m py_compile scripts/*.py
           sh -n files/etc/uci-defaults/99-n1-router files/usr/sbin/n1-check
+          git diff --check
+
+      - name: Validate workflow contract
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          workflow = Path(".github/workflows/build.yml").read_text()
+          required = (
+              "workflow_dispatch:",
+              "pull_request:",
+              "SMALL_PACKAGE_REF:",
+              "PACKAGER_REF:",
+              "contents: write",
+              "n1-release-bundle",
+          )
+          missing = [item for item in required if item not in workflow]
+          if missing:
+              raise SystemExit(f"Workflow contract is missing: {missing}")
+          PY
+
+  build:
+    if: ${{ github.event_name != 'pull_request' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate project scripts
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/*.py
+          sh -n files/etc/uci-defaults/99-n1-router files/usr/sbin/n1-check
+          git diff --check
 
       - name: Validate workflow inputs
         run: |
           set -euo pipefail
-          case "${BUILD_JOBS}" in
-            1|2|3|4) ;;
-            *) echo "Unsupported build_jobs: ${BUILD_JOBS}" >&2; exit 1 ;;
-          esac
-          case "${KERNEL}" in
-            ""|*[!A-Za-z0-9._-]*)
-              echo "Invalid kernel series: ${KERNEL}" >&2
-              exit 1
-              ;;
-          esac
+          python3 - <<'PY'
+          import os
+          import re
+
+          source_ref = os.environ["SOURCE_REF"]
+          kernel = os.environ["KERNEL"]
+          if not (
+              1 <= len(source_ref) <= 200
+              and re.fullmatch(r"[A-Za-z0-9._/@+\\-]+", source_ref)
+              and ".." not in source_ref
+              and not source_ref.startswith((".", "/", "-"))
+              and not source_ref.endswith((".", "/", "-"))
+          ):
+              raise SystemExit(f"Invalid source_ref: {source_ref!r}")
+          if not re.fullmatch(r"[A-Za-z0-9._\\-]+", kernel):
+              raise SystemExit(f"Invalid kernel series: {kernel!r}")
+          if os.environ["BUILD_JOBS"] not in {"1", "2", "3", "4"}:
+              raise SystemExit(f"Unsupported build_jobs: {os.environ['BUILD_JOBS']!r}")
+          PY
 
       - name: Checkout ImmortalWrt
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: immortalwrt/immortalwrt
           ref: ${{ env.SOURCE_REF }}
@@ -134,18 +190,19 @@ jobs:
           ccache --max-size=2G
 
       - name: Restore downloads
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: firmware/dl
-          key: n1-dl-${{ runner.os }}-${{ steps.source.outputs.commit }}
+          key: n1-dl-${{ runner.os }}-${{ steps.source.outputs.commit }}-${{ hashFiles('.github/workflows/build.yml', 'scripts/*.py', 'files/**') }}
           restore-keys: |
+            n1-dl-${{ runner.os }}-${{ steps.source.outputs.commit }}-
             n1-dl-${{ runner.os }}-
 
       - name: Restore compiler cache
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: firmware/.ccache
-          key: n1-ccache-${{ runner.os }}-${{ steps.source.outputs.commit }}-${{ hashFiles('scripts/**', 'files/**') }}
+          key: n1-ccache-${{ runner.os }}-${{ steps.source.outputs.commit }}-${{ hashFiles('.github/workflows/build.yml', 'scripts/*.py', 'files/**') }}
           restore-keys: |
             n1-ccache-${{ runner.os }}-${{ steps.source.outputs.commit }}-
             n1-ccache-${{ runner.os }}-
@@ -156,10 +213,15 @@ jobs:
           set -euo pipefail
           # Pin the feed in the configuration itself. This lets scripts/feeds
           # fetch the exact commit and keeps its generated metadata consistent.
-          sed -i \
-            "s#^src-git small_package .*#src-git small_package https://github.com/kenzok8/small-package.git^${SMALL_PACKAGE_REF}#" \
-            feeds.conf.default
-          grep -q "^src-git small_package .*\^${SMALL_PACKAGE_REF}$" feeds.conf.default
+          small_package_line="src-git small_package https://github.com/kenzok8/small-package.git^${SMALL_PACKAGE_REF}"
+          if grep -q '^src-git small_package ' feeds.conf.default; then
+            sed -i \
+              "s#^src-git small_package .*#${small_package_line}#" \
+              feeds.conf.default
+          else
+            printf '%s\n' "${small_package_line}" >> feeds.conf.default
+          fi
+          grep -Fqx "${small_package_line}" feeds.conf.default
           ./scripts/feeds update -a
 
           clone_at() {
@@ -238,6 +300,8 @@ jobs:
           luci-app-amlogic=${amlogic_commit}
           luci-theme-argon=${argon_commit}
           amlogic-s9xxx-openwrt=${PACKAGER_REF}
+          kernel_series=${KERNEL}
+          build_jobs=${BUILD_JOBS}
           EOF
           cp firmware/.config build-info/firmware.config
 
@@ -312,7 +376,7 @@ jobs:
           PY
 
       - name: Upload root filesystem artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: n1-rootfs
           path: rootfs/*rootfs.tar.gz
@@ -332,7 +396,7 @@ jobs:
 
       - name: Upload N1 image artifact
         if: env.PACKAGED_STATUS == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: n1-firmware-image
           path: ${{ env.PACKAGED_OUTPUTPATH }}/
@@ -394,7 +458,7 @@ jobs:
 
       - name: Upload release bundle
         if: env.PACKAGED_STATUS == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: n1-release-bundle
           path: release/
@@ -404,12 +468,31 @@ jobs:
 
       - name: Upload build logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: n1-build-info
           path: build-info/
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Write build summary
+        if: always()
+        run: |
+          {
+            echo "## N1 ImmortalWrt build"
+            echo "- source_ref: \`${SOURCE_REF}\`"
+            echo "- kernel: \`${KERNEL}\`"
+            echo "- build_jobs: \`${BUILD_JOBS}\`"
+            if [[ -f build-info/immortalwrt.commit ]]; then
+              echo "- ImmortalWrt commit: \`$(cat build-info/immortalwrt.commit)\`"
+            fi
+            if [[ -f build-info/dependencies.txt ]]; then
+              echo
+              echo '```text'
+              cat build-info/dependencies.txt
+              echo '```'
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
 
   release:
     needs: build
@@ -422,13 +505,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout project
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Download release bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: n1-release-bundle
           path: release
