@@ -316,9 +316,9 @@ jobs:
         run: |
           set -o pipefail
           echo "Compiling with ${MAKE_JOBS} parallel job(s)"
-          # Keep the full compiler/package-install diagnostics. OpenWrt's default
-          # quiet output hides the actual cause of failures at package/install.
-          make -j"${MAKE_JOBS}" V=s 2>&1 | tee ../build-info/build.log
+          # Keep the full verbose log as an artifact; show only build stages and
+          # actionable errors in the live Actions log.
+          make -j"${MAKE_JOBS}" V=s 2>&1 | tee ../build-info/build.log | awk '/(^make.* -C .* (compile|install|prepare|configure|check)(\/.*)?$|ERROR:|error:|fatal error:|undefined reference|No space left on device|Killed signal|\*\*\*)/ { print; fflush() }'
 
       - name: Collect root filesystem
         run: |
