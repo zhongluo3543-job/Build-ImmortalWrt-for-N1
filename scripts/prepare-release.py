@@ -5,7 +5,13 @@ import shutil
 
 
 def main():
-    source = Path(os.environ["PACKAGED_OUTPUTPATH"])
+    output = os.environ.get("PACKAGED_OUTPUTPATH")
+    if not output:
+        marker = Path("build-info/packaged-output-path")
+        if not marker.is_file():
+            raise SystemExit("PACKAGED_OUTPUTPATH is not set and no local package marker exists")
+        output = marker.read_text().strip()
+    source = Path(output)
     images = sorted(p for p in source.iterdir() if p.name.endswith((".img", ".img.gz", ".img.xz")))
     if not images or not Path("build-info/image-validation.txt").is_file():
         raise SystemExit("No validated N1 image; refusing release")
