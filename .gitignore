@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.sources/
+firmware/
+build-info/
+rootfs/
+release/
+downloads/

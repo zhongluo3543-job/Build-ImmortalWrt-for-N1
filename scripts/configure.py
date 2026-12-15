@@ -1,6 +1,4 @@
 from pathlib import Path
-import os
-import re
 import sys
 
 root = Path("firmware")
@@ -11,13 +9,11 @@ base_packages = [
     "luci", "wifi-scripts", "luci-theme-argon", "luci-app-amlogic",
     # Explicitly select dependencies of the pinned Argon and Honk packages.
     # The feed installer runs before make defconfig resolves their dependencies.
-    "wget-ssl", "v2ray-geoip", "v2ray-geosite",
-    # N1 onboard BCM43455 SDIO wireless + common USB Ethernet adapters.
-    "kmod-brcmfmac", "cypress-firmware-43455-sdio",
-    "brcmfmac-nvram-43455-sdio",
-    "kmod-usb-net", "kmod-usb-net-cdc-ether", "kmod-usb-net-cdc-ncm",
-    "kmod-usb-net-asix-ax88179", "kmod-usb-net-rtl8152",
-    "kmod-rtw88-8821cu", "kmod-rtl8xxxu",
+    "wget-ssl", "v2ray-geoip", "v2ray-geosite", "honk", "luci-app-honk",
+    "rtl8821ce-firmware", "kmod", "ip-full", "ethtool", "usbutils",
+    # Firmware files are from ImmortalWrt; matching kernel modules are added
+    # later by the Ophub packager with its exact N1 kernel release.
+    "cypress-firmware-43455-sdio", "brcmfmac-nvram-43455-sdio",
     "wpad-mesh-openssl", "hostapd-common", "wpa-cli",
     "rpcd", "rpcd-mod-ucode", "bash", "blkid", "block-mount",
     "curl", "dosfstools", "e2fsprogs", "fdisk", "jq", "losetup",
@@ -47,10 +43,18 @@ if "--verify" in sys.argv:
         package for package in required
         if f"CONFIG_PACKAGE_{package}=y" not in enabled
     ]
-    if "CONFIG_BRCMFMAC_SDIO=y" not in enabled:
-        missing.append("BRCMFMAC_SDIO(SDIO)")
-    if "CONFIG_DRIVER_11AC_SUPPORT=y" not in enabled:
-        missing.append("DRIVER_11AC_SUPPORT")
+    required_modules = {
+        "brcmfmac", "rtw88_8821cu", "cdc_ether", "cdc_ncm",
+        "r8152", "ax88179_178a", "rndis_host",
+    }
+    module_file = Path("files/etc/modules.d/90-n1-network")
+    configured_modules = set(module_file.read_text().split())
+    missing_modules = sorted(required_modules - configured_modules)
+    if missing_modules:
+        raise SystemExit(
+            "Ophub N1 kernel module autoload list is incomplete: "
+            + ", ".join(missing_modules)
+        )
     if missing:
         raise SystemExit(
             "软件包不存在或依赖不满足：" + ", ".join(missing)
@@ -58,40 +62,8 @@ if "--verify" in sys.argv:
     print("Required packages are enabled.")
     raise SystemExit(0)
 
-requested = os.environ.get("HONK_PACKAGE", "").split()
-
-if requested:
-    packages = requested
-else:
-    candidates = set()
-    for makefile in (root / "package/community-honk").rglob("Makefile"):
-        if ".git" in makefile.parts:
-            continue
-        text = makefile.read_text(errors="replace")
-        if (
-            makefile.parent.name.startswith("luci-app-")
-            and "luci.mk" in text
-        ):
-            candidates.add(makefile.parent.name)
-        candidates.update(re.findall(
-            r"^\s*define\s+Package/(luci-app-[A-Za-z0-9_.+-]+)\s*$",
-            text,
-            re.MULTILINE,
-        ))
-
-    if len(candidates) != 1:
-        raise SystemExit(
-            "无法自动确定 honk 包名。检测结果："
-            + (", ".join(sorted(candidates)) or "未找到 LuCI 软件包")
-            + "\n请在工作流 honk_package 输入实际包名。"
-            + "\n如果该仓库是软件包集合，可以输入多个包名，用空格分隔。"
-            + "\n如果没有 OpenWrt Makefile，需要另外添加打包文件。"
-        )
-    packages = sorted(candidates)
-
-for package in packages:
-    if not re.fullmatch(r"[A-Za-z0-9_.+-]+", package):
-        raise SystemExit(f"非法软件包名称：{package}")
+# Honk is a required feature, not an optional/guessed package selection.
+packages = ["honk", "luci-app-honk"]
 
 info.mkdir(exist_ok=True)
 selection.write_text("\n".join(packages) + "\n")
@@ -109,7 +81,6 @@ config = [
     "CONFIG_PACKAGE_luci=y",
     "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y",
     "CONFIG_PACKAGE_wpad-mesh-openssl=y",
-    "CONFIG_BRCMFMAC_SDIO=y",
     "CONFIG_DRIVER_11AC_SUPPORT=y",
     "# CONFIG_PACKAGE_wpad-basic-mbedtls is not set",
     "# CONFIG_PACKAGE_wpad-basic-openssl is not set",

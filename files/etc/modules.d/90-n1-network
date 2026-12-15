@@ -1,0 +1,8 @@
+# Loaded from the matching Ophub kernel modules archive during image packaging.
+brcmfmac
+rtw88_8821cu
+cdc_ether
+cdc_ncm
+r8152
+ax88179_178a
+rndis_host

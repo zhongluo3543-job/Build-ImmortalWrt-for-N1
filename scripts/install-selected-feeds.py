@@ -1,37 +1,31 @@
+"""Install metadata from the small, explicitly pinned official feed set.
+
+Local packages (Honk/Argon/Amlogic) are not feeds: intersecting .config with
+`feeds list` misses their transitive dependencies. Register all packages from
+these official feeds, then make defconfig selects only the required packages.
+No small-package feed and no forced overrides of local package sources.
+"""
 from pathlib import Path
-import re
 import subprocess
 
-config = Path(".config")
-if not config.is_file():
-    raise SystemExit("firmware/.config 不存在；请先运行 scripts/configure.py")
 
-enabled = {
-    match.group(1)
-    for line in config.read_text().splitlines()
-    if (match := re.match(r"^CONFIG_PACKAGE_(.+)=y$", line))
-}
+def main():
+    config = Path("feeds.conf")
+    if not config.is_file():
+        raise SystemExit("Run scripts/prepare.py before installing feeds")
+    feeds = []
+    for line in config.read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = line.split()
+        if len(fields) != 3 or fields[0] != "src-link":
+            raise SystemExit(f"Unexpected unlocked feed: {line}")
+        feeds.append(fields[1])
+    if set(feeds) != {"packages", "luci", "routing"} or len(feeds) != 3:
+        raise SystemExit(f"Unexpected feed set: {feeds}")
+    subprocess.run(["./scripts/feeds", "install", "-a"], check=True)
+    print("Official feed metadata registered; defconfig selects build packages.")
 
-result = subprocess.run(
-    ["./scripts/feeds", "list"],
-    check=True,
-    text=True,
-    stdout=subprocess.PIPE,
-)
-available = set()
-for line in result.stdout.splitlines():
-    if not line or line.startswith("TARGET:"):
-        continue
-    name = line.split(None, 1)[0]
-    if re.fullmatch(r"[A-Za-z0-9_.+-]+", name):
-        available.add(name)
 
-selected = sorted(enabled & available)
-if selected:
-    print("只安装 .config 实际选择的 feed 软件包及其依赖：")
-    print(" ".join(selected))
-    subprocess.run(["./scripts/feeds", "install", *selected], check=True)
-else:
-    print("当前配置没有选择需要从 feeds 安装的软件包。")
-
-print(f"Feed packages installed: {len(selected)}")
+if __name__ == "__main__":
+    main()

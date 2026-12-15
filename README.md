@@ -1,122 +1,77 @@
-# N1 ImmortalWrt 25.12
+# Phicomm N1 · ImmortalWrt + Honk
 
-用于斐讯 N1 / Amlogic S905D 的主路由构建项目。
+面向斐讯 N1（S905D）的单设备固件项目。默认 LAN `192.168.3.1/24`、Argon 主题、Honk + LuCI、N1 板载 Wi-Fi，以及指定系列 USB 网卡。只发布经过文件/内核模块离线检查的整盘 `.img.gz`，不是将 rootfs 当成刷机包。
 
-## 使用
+## 固定支持范围
 
-1. 把项目内容上传到 GitHub 仓库根目录，必须包含隐藏目录 `.github`。
-2. 创建 Pull Request 时，命中工作流路径的变更只执行轻量验证，不会启动耗时的完整固件编译。
-3. 合并到 `main` 后，涉及 `.github/workflows/**`、`scripts/**`、`files/**` 或 `RELEASE-NOTES.md` 的推送会启动完整构建；也可以在 **Actions → Build ImmortalWrt for N1 → Run workflow** 手动启动。
-4. 检查 `source_ref` 是否为 ImmortalWrt 官方实际存在的 25.12 分支、标签或提交。默认值为 `openwrt-25.12`，项目不会静默回退到其他版本。
-5. `honk_package` 留空时会检测唯一的 LuCI 插件。若检测到多个插件，按日志填写实际包名，多个包名之间使用空格分隔。
-6. 构建成功后，在 **Releases** 下载镜像和 `SHA256SUMS`；构建日志及配置也会保留在 Actions artifact 中。
-
-工作流默认只给构建 job 读取仓库的权限，Release job 才申请 `contents: write`。如果仓库或组织禁用了 Actions 的写权限，需要在仓库设置中允许工作流写入仓库内容，否则 Releases 发布步骤会失败。
-
-## 工作流输入
-
-| 输入 | 默认值 | 作用 |
-| --- | --- | --- |
-| `source_ref` | `openwrt-25.12` | ImmortalWrt 25.12 分支、标签或提交 |
-| `honk_package` | 空 | honk 软件包名；留空时自动检测唯一的 LuCI 插件 |
-| `kernel` | `6.12.y` | Ophub 使用的 N1 内核系列 |
-| `build_jobs` | `2` | OpenWrt 编译并行度，可选 `1`、`2`、`3`、`4` |
-| `publish_release` | `true` | 手动运行时是否在构建成功后发布 GitHub Release；推送到 `main` 时始终发布 |
-
-`source_ref`、`kernel` 和 `build_jobs` 会在构建开始前校验。需要优先稳定性时保持 `build_jobs=2`；内存较小或出现随机编译失败时可改为 `1`。
-
-## 构建产物
-
-成功的构建会产生以下 Actions artifact，默认保留 14 天：
-
-- `n1-rootfs`：ImmortalWrt ARM64 根文件系统压缩包。
-- `n1-firmware-image`：Ophub 打包后的 N1 镜像。
-- `n1-release-bundle`：用于发布的镜像、校验和及构建元数据。
-- `n1-build-info`：构建日志、配置、软件包清单和依赖版本；完整编译日志位于 `build.log`。
-
-Release 包通常包含镜像、`SHA256SUMS`、`firmware.config`、ImmortalWrt 和第三方依赖提交记录、`dependencies.txt`、目标文件清单以及 `honk-packages.txt`。
-
-## 默认网络
-
-- 板载 eth0：LAN，192.168.3.1/24。
-- AX88179：WAN，DHCP 自动获取地址；插入后由启动脚本自动识别并绑定到 WAN。
-- LAN DHCP：192.168.3.100—199。
-- 仅提供基础 IPv4 NAT 主路由配置。
-- 默认安装 wifi-scripts，提供完整的无线配置管理脚本。
-- 默认安装 Argon 主题，并设置为 LuCI 默认主题。
-- 默认集成 Ophub Amlogic Service（luci-app-amlogic），提供 eMMC 安装、固件/内核更新及配置备份恢复功能。
-- Amlogic Service 的固件更新源指向本项目 GitHub Releases（标签前缀 `n1-`、文件后缀 `.img.gz`）；内核更新源指向 `ophub/kernel` 的 `kernel_stable`。
-- 不预置无线名称与密码，首次启动后通过 LuCI 配置。
-- 上级网络不能与 LAN 使用同一个网段。
-- PPPoE 不在本项目的默认上网配置中。
-
-## 固定依赖与更新方式
-
-为减少连续构建之间的差异，工作流已经固定以下第三方提交：
-
-| 组件 | 固定提交 |
+| 功能 | 实现 |
 | --- | --- |
-| `kenzok8/small-package` | `4e282261541ec0934617cdea74d37c1de93da4da` |
-| `kenzok8/openwrt-honk` | `8fbcf0317dfcb56270281523196eb6b7f3d6897c` |
-| `ophub/luci-app-amlogic` | `006da042e401d381f793f48c4db0fbf3db7106ab` |
-| `jerrykuku/luci-theme-argon` | `a21343ea7f5817e7aaacdab27dc729864590c417` |
-| `ophub/amlogic-s9xxx-openwrt` | `57230c295951abe0f0cf93e1c9df08e392f6346a` |
+| Honk | 固定上游 `honk` + `luci-app-honk`，内置 GeoIP/GeoSite，不预置订阅/节点 |
+| N1 Wi-Fi | BCM43455 SDIO：brcmfmac + N1 专用 NVRAM/固件 + wifi-scripts/wpad |
+| USB Wi-Fi | **RTL8821CU / RTL8811CU**：最终内核 rtw88_8821cu + rtw8821c 固件 |
+| USB 有线 | AX88179/178A、RTL8152/8153/8156、CDC-Ether、CDC-NCM、RNDIS |
+| 网络 | eth0 为 LAN，192.168.3.1；首个受支持的 USB 有线接口作为 DHCP WAN |
+| 主题 | Argon，首次启动设置为默认主题 |
+| 写入设备 | Ophub S905D/N1 镜像与 Amlogic Service eMMC 安装工具；先 U 盘验证再写入 |
 
-ImmortalWrt 由 `source_ref` 选择，实际解析到的提交会写入构建元数据。更新上述依赖时，应在 `.github/workflows/build.yml` 中修改对应的固定值，提交 Pull Request，先通过轻量验证，再用手动工作流进行完整构建检查。small-package 的提交同时通过 `SMALL_PACKAGE_REF` 写入生成的 feed 配置。
+“8821”不是完整型号。此版本按 CU/8811CU 适配，**不承诺 8821AU/其他后缀**。请用 `lsusb` 或 `n1-check` 确认 VID:PID。支持网卡驱动不等于所有硬件修订都通过实测；AP/STA 模式、USB供电、固件加载仍需设备测试。
 
-目前 Ophub 内核仍使用 `kernel_usage: stable` 从 `ophub/kernel` 获取 `kernel_stable` 资产。`kernel` 输入和构建元数据会记录内核系列，但没有锁定具体内核资产提交，因此当前还不能宣称整个镜像完全可复现；正式长期使用前还应核对最终镜像的 `uname -r`、模块 vermagic 和驱动文件。
+## 为什么重构
 
-## small-package feed
+旧实现添加整个 small-package 集合，却只注册手写配置中的 feed 包。本地 Honk/Argon 的间接依赖因此可能缺失，直到最后 apk 装 rootfs 时才失败。现在只注册锁定版本的官方 packages/luci/routing feeds，注册它们的包元数据后由 defconfig 选择实际需要编译的包。没有无关 small-package 集合，也不再猜测 Honk 包名。
 
-构建时注册并更新 `kenzok8/small-package` feed，但只安装 `.config` 实际选择的软件包及其依赖；未选择的软件包不会参与编译，以避免 OpenWrt 25.12 对整个 feed 执行 `install -a` 时引入大量无关软件包及 Kconfig 循环依赖。
+旧流程还把 armsr 编译的网络 kmod 与另一套最终 N1 内核混为一谈。现在明确区分：
 
-## honk
+1. **ImmortalWrt buildroot** 构建用户态 rootfs。Honk/firewall4 仍可能通过依赖构建临时 kmod；它们不是最终 N1 驱动。
+2. **固定 Ophub 内核包** 提供最终内核、N1 DTB 和全部匹配模块。打包器删除临时 rootfs 的 `/lib/modules/*`，整体换为这套模块。
+3. 校验实际内核包中的 BPF/BTF/SDIO/DWMAC 配置、Wi-Fi/USB/防火墙/Honk 模块及依赖链；每个模块核对 vermagic。
+4. 在最终镜像仍挂载时核对全部模块 SHA256、实际 firmware、Honk/Argon 文件、N1 DTB、安装工具。失败即终止，禁止发布。
 
-来源：https://github.com/kenzok8/openwrt-honk
+不能从 ImmortalWrt 软件源随意安装/升级 kmod 来替代 Ophub 模块：包管理器记录不代表它和运行内核 ABI 兼容。不要强制加载不同内核的模块。修改内核时必须更新锁文件、整个内核/模块/DTB，并重新验证。
 
-检测脚本只负责选择包，不假定第三方仓库的软件包结构。若该仓库还依赖其他软件源，必须根据其说明补充 feeds 或软件包。构建阶段会检查选定包是否进入最终配置，不会预置订阅、账号、节点或第三方服务凭据。
+## 构建
 
-## DNS 离线缓存
+在 **Actions → Build ImmortalWrt for N1 → Run workflow** 选择本重构分支：
 
-dnsmasq 缓存最多 10000 条记录。记录过期后最多继续使用 86400 秒，并尝试刷新。
+- `build_jobs`：默认 2。
+- `publish_release`：手动构建默认 false，验收后可启用发布。
+- PR 仅执行离线测试，**不是完整固件构建**。
+- main 上的代码推送经测试后构建，成功后发布。
 
-缓存位于内存，重启后消失。未查询过的域名不能离线解析。DNS 缓存无法让已经断开的互联网恢复连接。若 honk 接管 DNS，需要保证其转发链路仍使用该 dnsmasq 实例。
+分支、第三方组件、官方 feeds、资源仓库、具体内核资产及 SHA256 集中在 `scripts/sources.json`。不再提供随意选择不兼容源码/内核的输入。更新时修改锁文件并进行完整构建。打包资源也从锁定提交准备，不在打包过程中偷偷拉取 moving main。
 
-## N1 内核与网卡驱动
+## 项目结构
 
-本项目使用 ImmortalWrt 的 armsr/armv8 根文件系统，再由 `ophub/amlogic-s9xxx-openwrt` 使用 `ophub/kernel` 提供的内核打包为 N1 镜像。
+- `scripts/prepare.py`：精确提交检出 buildroot/feeds/Honk/Argon/Amlogic，执行安装工具安全补丁。
+- `scripts/configure.py`：固定所需用户态软件包及前置配置验证。
+- `scripts/install-selected-feeds.py`：官方 feeds 元数据注册（不等于编译所有包）。
+- `scripts/build.py`：简洁实时进度、保留完整日志与真实退出码；不会因为命令中含 `echo ERROR:` 就当实际报错显示。
+- `scripts/collect-rootfs.py`：检查并收集用户态 rootfs。
+- `scripts/package.py`：锁定资源与内核包打包，保留标准 iw/nl80211 无线用户态。
+- `scripts/verify-kernel.py`：真实内核资产 BTF/BPF/驱动/依赖/vermagic 审核。
+- `scripts/verify-rootfs.py`：最终挂载镜像的模块哈希/固件/用户态/安装工具门禁。
+- `scripts/verify-n1-image.py`：整盘镜像分区表和长度检查。
+- `tests/`：不需要编译完整固件的回归测试。
 
-编译配置中已明确选择：
+## 产物
 
-- 内置 BCM43455 SDIO：`kmod-brcmfmac`、`CONFIG_BRCMFMAC_SDIO=y`、`cypress-firmware-43455-sdio`、`brcmfmac-nvram-43455-sdio`。
-- USB 网卡通用层、CDC-Ether/NCM、ASIX AX88179、Realtek RTL8152 内核包。
-- USB 无线网卡：`kmod-rtw88-8821cu`（覆盖 RTL8811CU/RTL8821CU 系列）及 `kmod-rtl8xxxu`。
-- N1 板载 Meson DWMAC 有线控制器由最终 Amlogic 内核提供。
+- `n1-rootfs`：仅中间用户态根文件系统，**不能直接刷入 N1**。
+- `n1-build-info`：全部 compile/download 日志、配置、锁文件、内核审核报告。
+- `n1-release-bundle`：最终镜像、SHA256SUMS、源码/内核记录、镜像审核结果。
 
-**重要限制：**这些 kmod 在 ImmortalWrt 根文件系统构建时选择和编译，而最终启动内核来自独立的 `ophub/kernel`。两边的内核版本/ABI 必须一致；仅在根文件系统配置中选择 kmod，并不能自动保证它们能被 Ophub 内核加载。因此构建后还必须核对最终镜像的 `uname -r`、模块 vermagic 和驱动文件。
+下载最终 `*s905d*.img.gz` 并核对 SHA256，先写入 U 盘，按 N1 的 USB 启动要求从 U 盘启动。不要向正在运行的 eMMC 原始设备执行 dd。
 
-本项目当前还没有在最终 N1 镜像中验证所有驱动的 ABI 匹配。RTL8811CU（USB Wi-Fi）驱动也需要由最终内核/匹配模块另行提供；它不是 N1 板载 BCM43455 SDIO 驱动。
+## 首次启动与安装
 
-启动后通过 SSH 执行：
+1. N1 板载网口连接电脑，访问 `192.168.3.1`，先设置管理员密码。上级网络不能同为 192.168.3.0/24。
+2. 默认不预置无线 SSID/密码、订阅或第三方账号，登录 LuCI 后配置。
+3. USB 有线自动选第一个受支持接口作为 WAN，不覆盖仍存在的已绑定接口；多 USB WAN/自定义 LAN 布局需自行在 LuCI 调整。
+4. SSH 执行 `n1-check`，确认 BTF、模块、两个 Wi-Fi PHY（插CU网卡时）、WAN DHCP；按需 `wifi config` 后在 LuCI 启用无线。
+5. 配置 Honk 并测试实际 TCP/UDP/DNS 数据流，不能只看进程存在。
+6. **备份原系统及重要数据**。U 盘启动和全部硬件验证通过后，再在“系统 → Amlogic Service → 安装 OpenWrt”中确认 N1 型号并安装到 eMMC。此操作会改写设备存储，由用户在设备上确认执行。
 
-```sh
-n1-check
-```
+N1 的 Android 引导/USB 启动是否已准备就绪取决于设备现状；本项目不自动修改其引导。镜像离线检查不能保证未解锁/未准备 USB 启动的设备直接启动。
 
-如果有无线 PHY 但没有 `/etc/config/wireless`，可以执行：
+## 验证边界
 
-```sh
-wifi config
-```
-
-然后在 LuCI 配置无线。网卡能连接上级 Wi-Fi，不等于支持稳定运行 AP；以 `iw phy` 列出的接口模式及实机测试为准。
-
-## 编译时间
-
-开启下载缓存、ccache、多核编译。只生成 ARM64 根文件系统，只打包 N1，减少不必要的产物。首次构建仍然需要编译工具链。
-
-## 验证状态
-
-当前改进分支已经加入 PR 轻量验证、依赖固定、构建日志和元数据收集，但完整 Actions 构建及 N1 实机测试仍需实际运行后确认。构建成功仅代表编译和打包流程完成，不代表所有网卡、无线模式或 eMMC 写入流程已经通过实机验证。
-
-正式长期使用前，建议先从 U 盘启动，检查网络、无线、USB 网卡、模块 vermagic 和 `n1-check` 输出，再决定是否写入 eMMC。
+本项目的门禁只覆盖构建、资源完整性、模块一致性和镜像文件结构，**不能代替 N1 实机验收**。只有看到相应 Actions 完整成功以及用户的 Wi-Fi/USB/Honk/eMMC 实测，才能宣称这些场景实际通过；不把 Python 单测通过称为固件编译成功。
