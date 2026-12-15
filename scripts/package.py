@@ -1,4 +1,9 @@
-"""Package N1 using one pinned kernel/DTB/modules bundle and locked resources."""
+"""Repack the userspace rootfs into a flashable Phicomm N1 image.
+
+The rootfs.tar.gz is not a firmware image. Ophub's pinned remake script must
+assemble the N1 boot partition, U-Boot, DTB, matching kernel modules, Btrfs
+rootfs and Amlogic metadata before the result can be booted or written to eMMC.
+"""
 from pathlib import Path
 import hashlib
 import json
@@ -37,21 +42,36 @@ def prepare_packager():
     checkout(sources["packager"], pack)
     for name in ("ophub-firmware", "armbian", "uboot"):
         checkout(sources[name], PROJECT / ".sources" / name)
+
     resources = pack / "make-openwrt"
     common = resources / "openwrt-files/common-files"
     copy_tree(PROJECT / ".sources/ophub-firmware/firmware", common / "lib/firmware")
     copy_tree(PROJECT / ".sources/uboot/u-boot", resources / "u-boot")
+
     armbian = PROJECT / ".sources/armbian/build-armbian/armbian-files"
     for name in ("platform-files", "different-files"):
-        copy_tree(armbian / name, resources / "openwrt-files" / name,
-                  ignore=shutil.ignore_patterns(".git"))
+        copy_tree(
+            armbian / name,
+            resources / "openwrt-files" / name,
+            ignore=shutil.ignore_patterns(".git"),
+        )
+    # Keep OpenWrt service files; do not import Armbian platform sbin binaries.
     for path in (resources / "openwrt-files/platform-files").glob("*/rootfs/usr/sbin"):
         shutil.rmtree(path)
-    shutil.copy2(armbian / "common-files/usr/sbin/balethirq.pl", common / "usr/sbin/balethirq.pl")
-    shutil.copy2(armbian / "common-files/etc/balance_irq", common / "etc/balance_irq")
+
+    shutil.copy2(
+        armbian / "common-files/usr/sbin/balethirq.pl",
+        common / "usr/sbin/balethirq.pl",
+    )
+    shutil.copy2(
+        armbian / "common-files/etc/balance_irq",
+        common / "etc/balance_irq",
+    )
+
     plugin = PROJECT / "firmware/package/luci-app-amlogic/luci-app-amlogic/root"
     for name in ("usr/sbin", "usr/share/amlogic"):
         copy_tree(plugin / name, common / name)
+    # Project files are applied last so the router layout and diagnostics win.
     copy_tree(PROJECT / "files", common)
     for path in (common / "usr/sbin").glob("openwrt-*"):
         path.chmod(0o755)
@@ -69,23 +89,58 @@ def prepare_packager():
         stream.extractall(resources / "kernel/stable", filter="data")
 
     remake = pack / "remake"
-    patch_exact(remake, "# Download the dependency files\ndownload_depends\n", "# Dependencies were populated from the project lock file.\n")
-    patch_exact(remake, "# Query the latest kernel version\n[[ \"${auto_kernel}\" =~ ^(true|yes)$ ]] && query_kernel\n", "# Kernel version and archives are pinned locally.\n")
-    patch_exact(remake, "# Download the kernel files\ndownload_kernel\n", "# Kernel archives are already present from the lock file.\n")
-    patch_exact(remake, 'sed -i "s|iw |ipconfig |g" ${wireless_mac80211}',
-                ': # Keep standard iw/nl80211 userspace for ImmortalWrt Wi-Fi.')
+    # All dependency and kernel archives are supplied from the lock file.
+    patch_exact(
+        remake,
+        "# Download the dependency files\ndownload_depends\n",
+        "# Dependencies were populated from the project lock file.\n",
+    )
+    patch_exact(
+        remake,
+        "# Query the latest kernel version\n[[ \"${auto_kernel}\" =~ ^(true|yes)$ ]] && query_kernel\n",
+        "# Kernel version and archives are pinned locally.\n",
+    )
+    patch_exact(
+        remake,
+        "# Download the kernel files\ndownload_kernel\n",
+        "# Kernel archives are already present from the lock file.\n",
+    )
+    # Keep standard iw/nl80211 userspace for ImmortalWrt Wi-Fi.
+    patch_exact(
+        remake,
+        'sed -i "s|iw |ipconfig |g" ${wireless_mac80211}',
+        ": # Keep standard iw/nl80211 userspace for ImmortalWrt Wi-Fi.",
+    )
+
+    # Validate the mounted final rootfs before Ophub creates the image.
     anchor = "    # Create initial /etc snapshot\n"
-    hook = ('    python3 "${N1_PROJECT}/scripts/verify-rootfs.py" '
-            '"${tag_rootfs}" "${tag_bootfs}" "${kernel_name}" || '
-            'error_msg "N1 final image validation failed."\n\n')
+    hook = (
+        '    python3 "${N1_PROJECT}/scripts/verify-rootfs.py" '
+        '"${tag_rootfs}" "${tag_bootfs}" "${kernel_name}" || '
+        'error_msg "N1 final image validation failed."\n\n'
+    )
     patch_exact(remake, anchor, hook + anchor)
+
     roots = sorted((PROJECT / "rootfs").glob("*rootfs.tar.gz"))
     if len(roots) != 1:
-        raise RuntimeError(f"Expected one rootfs, found {roots}")
+        raise RuntimeError(f"Expected one userspace rootfs, found: {roots}")
+
+    # This is the actual repackage input. It is never published as flashable.
+    shutil.rmtree(pack / "openwrt-armsr", ignore_errors=True)
     (pack / "openwrt-armsr").mkdir(exist_ok=True)
     shutil.copy2(roots[0], pack / "openwrt-armsr" / roots[0].name)
+    shutil.rmtree(pack / "openwrt", ignore_errors=True)
+
     info = PROJECT / "build-info"
     (info / "kernel-asset.json").write_text(json.dumps(kernel, indent=2) + "\n")
+    (info / "repack-plan.txt").write_text(
+        "userspace_rootfs=" + roots[0].name + "\n"
+        "packager=ophub/amlogic-s9xxx-openwrt\n"
+        "board=s905d\n"
+        "ip=192.168.3.1\n"
+        "kernel=" + kernel["version"] + "\n"
+        "mode=flashable-repack\n"
+    )
     subprocess.run(["python3", "scripts/verify-kernel.py"], cwd=PROJECT, check=True)
     return pack, kernel
 
@@ -93,13 +148,26 @@ def prepare_packager():
 def main():
     pack, kernel = prepare_packager()
     environment = dict(os.environ, N1_PROJECT=str(PROJECT))
-    subprocess.run(["sudo", "--preserve-env=N1_PROJECT", "bash", "./remake",
-                    "-b", "s905d", "-k", kernel["version"], "-a", "false",
-                    "-p", "192.168.3.1", "-s", "384/1536"],
-                   cwd=pack, env=environment, check=True)
+    command = [
+        "sudo", "--preserve-env=N1_PROJECT", "bash", "./remake",
+        "-b", "s905d",
+        "-k", kernel["version"],
+        "-a", "false",
+        "-p", "192.168.3.1",
+        "-s", "384/1536",
+    ]
+    print("Repacking userspace rootfs into a flashable Phicomm N1 image:")
+    print(" ".join(command))
+    subprocess.run(command, cwd=pack, env=environment, check=True)
+
     output = pack / "openwrt/out"
-    subprocess.run(["python3", "scripts/verify-n1-image.py", str(output)],
-                   cwd=PROJECT, check=True)
+    images = sorted(
+        path for path in output.glob("*")
+        if path.is_file() and path.name.endswith((".img", ".img.gz", ".img.xz"))
+    )
+    if not images:
+        raise RuntimeError(f"Ophub repack did not produce a flashable image: {output}")
+    subprocess.run(["python3", "scripts/verify-n1-image.py", str(output)], cwd=PROJECT, check=True)
     with open(os.environ["GITHUB_ENV"], "a") as stream:
         stream.write(f"PACKAGED_OUTPUTPATH={output}\nPACKAGED_STATUS=success\n")
 
