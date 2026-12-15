@@ -9,6 +9,9 @@ selection = info / "honk-packages.txt"
 
 base_packages = [
     "luci", "wifi-scripts", "luci-theme-argon", "luci-app-amlogic",
+    # Explicitly select dependencies of the pinned Argon and Honk packages.
+    # The feed installer runs before make defconfig resolves their dependencies.
+    "wget-ssl", "v2ray-geoip", "v2ray-geosite",
     # N1 onboard BCM43455 SDIO wireless + common USB Ethernet adapters.
     "kmod-brcmfmac", "cypress-firmware-43455-sdio",
     "brcmfmac-nvram-43455-sdio",
