@@ -3,531 +3,164 @@ name: Build ImmortalWrt for N1
 on:
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/**"
-      - "scripts/**"
-      - "files/**"
-      - "RELEASE-NOTES.md"
+    paths: ['.github/workflows/**', 'scripts/**', 'tests/**', 'files/**', 'RELEASE-NOTES.md']
   pull_request:
     branches: [main]
-    paths:
-      - ".github/workflows/**"
-      - "scripts/**"
-      - "files/**"
-      - "RELEASE-NOTES.md"
   workflow_dispatch:
     inputs:
-      source_ref:
-        description: "ImmortalWrt 25.12 分支、标签或提交"
-        default: "openwrt-25.12"
-        required: true
-        type: string
-      honk_package:
-        description: "honk 包名；留空则自动检测唯一的 LuCI 插件"
-        default: ""
-        required: false
-        type: string
-      kernel:
-        description: "ophub 提供的 N1 内核系列"
-        default: "6.12.y"
-        required: true
-        type: string
       build_jobs:
-        description: "OpenWrt 编译并行度；N1 默认 2，优先稳定性"
-        default: "2"
-        required: true
+        description: '编译并行度'
         type: choice
-        options:
-          - "1"
-          - "2"
-          - "3"
-          - "4"
+        default: '2'
+        options: ['1', '2', '3', '4']
       publish_release:
-        description: "构建成功后发布 GitHub Release（push 到 main 始终发布）"
-        default: true
-        required: false
+        description: '验证成功后发布 Release'
         type: boolean
+        default: false
 
-# The build only needs to read the repository. Release publication gets write
-# permission in its dedicated job below.
 permissions:
   contents: read
-
 concurrency:
-  group: n1-${{ github.workflow }}-${{ github.ref }}
+  group: n1-${{ github.ref }}
   cancel-in-progress: false
 
 env:
   TZ: Asia/Shanghai
-  SOURCE_REF: ${{ inputs.source_ref || 'openwrt-25.12' }}
-  HONK_PACKAGE: ${{ inputs.honk_package || '' }}
-  KERNEL: ${{ inputs.kernel || '6.12.y' }}
   BUILD_JOBS: ${{ inputs.build_jobs || '2' }}
-  # Pin external sources so a successful build can be reproduced later.
-  SMALL_PACKAGE_REF: 4e282261541ec0934617cdea74d37c1de93da4da
-  HONK_REF: 8fbcf0317dfcb56270281523196eb6b7f3d6897c
-  AMLOGIC_REF: 006da042e401d381f793f48c4db0fbf3db7106ab
-  ARGON_REF: a21343ea7f5817e7aaacdab27dc729864590c417
-  PACKAGER_REF: 57230c295951abe0f0cf93e1c9df08e392f6346a
 
 jobs:
   validate:
-    if: ${{ github.event_name == 'pull_request' }}
-    permissions:
-      contents: read
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout project
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Validate project scripts
+      - name: Validate scripts and regression tests
         run: |
-          set -euo pipefail
           python3 -m py_compile scripts/*.py
-          sh -n files/etc/uci-defaults/99-n1-router files/usr/sbin/n1-check
+          python3 -m unittest discover -s tests -v
+          find files -type f \( -path '*/uci-defaults/*' -o -path '*/init.d/*' -o -path '*/hotplug.d/*' -o -path '*/usr/sbin/*' \) -exec sh -n {} \;
           git diff --check
 
-      - name: Validate workflow contract
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-
-          workflow = Path(".github/workflows/build.yml").read_text()
-          required = (
-              "workflow_dispatch:",
-              "pull_request:",
-              "SMALL_PACKAGE_REF:",
-              "PACKAGER_REF:",
-              "contents: write",
-              "n1-release-bundle",
-          )
-          missing = [item for item in required if item not in workflow]
-          if missing:
-              raise SystemExit(f"Workflow contract is missing: {missing}")
-          PY
-
   build:
-    if: ${{ github.event_name != 'pull_request' }}
-    permissions:
-      contents: read
+    needs: validate
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
-      - name: Checkout project
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - name: Validate project scripts
+      - name: Install build and image tools
         run: |
-          set -euo pipefail
-          python3 -m py_compile scripts/*.py
-          sh -n files/etc/uci-defaults/99-n1-router files/usr/sbin/n1-check
-          git diff --check
-
-      - name: Validate workflow inputs
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os
-          import re
-
-          source_ref = os.environ["SOURCE_REF"]
-          kernel = os.environ["KERNEL"]
-          if not (
-              1 <= len(source_ref) <= 200
-              and re.fullmatch(r"[A-Za-z0-9._/@+\\-]+", source_ref)
-              and ".." not in source_ref
-              and not source_ref.startswith((".", "/", "-"))
-              and not source_ref.endswith((".", "/", "-"))
-          ):
-              raise SystemExit(f"Invalid source_ref: {source_ref!r}")
-          if not re.fullmatch(r"[A-Za-z0-9._\\-]+", kernel):
-              raise SystemExit(f"Invalid kernel series: {kernel!r}")
-          if os.environ["BUILD_JOBS"] not in {"1", "2", "3", "4"}:
-              raise SystemExit(f"Unsupported build_jobs: {os.environ['BUILD_JOBS']!r}")
-          PY
-
-      - name: Checkout ImmortalWrt
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: immortalwrt/immortalwrt
-          ref: ${{ env.SOURCE_REF }}
-          path: firmware
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Resolve source revision
-        id: source
-        working-directory: firmware
-        run: |
-          set -euo pipefail
-          commit="$(git rev-parse HEAD)"
-          epoch="$(git show -s --format=%ct HEAD)"
-          {
-            echo "commit=${commit}"
-            echo "epoch=${epoch}"
-          } >> "${GITHUB_OUTPUT}"
-          echo "SOURCE_DATE_EPOCH=${epoch}" >> "${GITHUB_ENV}"
-          git show -s --format='Source: %H%nDate: %cI%nSubject: %s' HEAD
-
-      - name: Install dependencies
-        run: |
-          set -euo pipefail
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
             build-essential clang flex bison g++ gawk ccache \
-            gcc-multilib g++-multilib gettext git \
-            libncurses-dev libssl-dev libelf-dev python3 \
-            python3-setuptools python3-pyelftools \
-            rsync swig unzip zlib1g-dev file wget curl \
-            patch xz-utils zstd jq qemu-utils \
-            dosfstools uuid-runtime parted btrfs-progs
-          mkdir -p firmware/dl firmware/.ccache build-info
-          ccache --max-size=2G
-
-      - name: Restore downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+            gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
+            libelf-dev python3 python3-setuptools python3-pyelftools \
+            rsync swig unzip zlib1g-dev file wget curl patch xz-utils \
+            zstd jq qemu-utils dosfstools uuid-runtime parted btrfs-progs \
+            pigz kmod bc liblzma-dev libzstd-dev
+          mkdir -p build-info downloads
+          df -h .
+      - name: Prepare locked buildroot and official feeds
+        run: |
+          umask 022
+          python3 scripts/prepare.py
+      - name: Restore source downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
-          path: firmware/dl
-          key: n1-dl-${{ runner.os }}-${{ steps.source.outputs.commit }}-${{ hashFiles('.github/workflows/build.yml', 'scripts/*.py', 'files/**') }}
-          restore-keys: |
-            n1-dl-${{ runner.os }}-${{ steps.source.outputs.commit }}-
-            n1-dl-${{ runner.os }}-
-
+          path: |
+            firmware/dl
+            downloads
+          key: n1-dl-${{ runner.os }}-${{ hashFiles('scripts/sources.json', 'scripts/configure.py') }}
+          restore-keys: n1-dl-${{ runner.os }}-
       - name: Restore compiler cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: firmware/.ccache
-          key: n1-ccache-${{ runner.os }}-${{ steps.source.outputs.commit }}-${{ hashFiles('.github/workflows/build.yml', 'scripts/*.py', 'files/**') }}
-          restore-keys: |
-            n1-ccache-${{ runner.os }}-${{ steps.source.outputs.commit }}-
-            n1-ccache-${{ runner.os }}-
-
-      - name: Prepare packages
-        working-directory: firmware
+          key: n1-ccache-${{ runner.os }}-${{ hashFiles('scripts/sources.json', 'scripts/configure.py') }}
+          restore-keys: n1-ccache-${{ runner.os }}-
+      - name: Configure required features
         run: |
-          set -euo pipefail
-          # Pin the feed in the configuration itself. This lets scripts/feeds
-          # fetch the exact commit and keeps its generated metadata consistent.
-          small_package_line="src-git small_package https://github.com/kenzok8/small-package.git^${SMALL_PACKAGE_REF}"
-          if grep -q '^src-git small_package ' feeds.conf.default; then
-            sed -i \
-              "s#^src-git small_package .*#${small_package_line}#" \
-              feeds.conf.default
-          else
-            printf '%s\n' "${small_package_line}" >> feeds.conf.default
-          fi
-          grep -Fqx "${small_package_line}" feeds.conf.default
-          ./scripts/feeds update -a
-
-          clone_at() {
-            local directory="$1"
-            local url="$2"
-            local ref="$3"
-            mkdir -p "${directory}"
-            git -C "${directory}" init -q
-            git -C "${directory}" remote add origin "${url}"
-            git -C "${directory}" fetch --no-tags --depth=1 origin "${ref}"
-            git -C "${directory}" checkout -q --detach FETCH_HEAD
-          }
-
-          clone_at package/community-honk \
-            https://github.com/kenzok8/openwrt-honk.git "${HONK_REF}"
-          git -C package/community-honk submodule update --init --recursive --depth=1
-
-          clone_at package/luci-app-amlogic \
-            https://github.com/ophub/luci-app-amlogic.git "${AMLOGIC_REF}"
-          clone_at package/luci-theme-argon \
-            https://github.com/jerrykuku/luci-theme-argon.git "${ARGON_REF}"
-
-      - name: Patch Amlogic installer
-        run: python3 scripts/patch-amlogic-installer.py
-
-      - name: Configure
-        run: |
-          set -euo pipefail
-          rm -rf firmware/files
-          mkdir -p firmware/files
+          mkdir -p firmware/files firmware/dl firmware/.ccache
           cp -a files/. firmware/files/
-          chmod +x firmware/files/etc/uci-defaults/99-n1-router
-          chmod +x firmware/files/usr/sbin/n1-check
+          find firmware/files -type f \( -path '*/uci-defaults/*' -o -path '*/init.d/*' -o -path '*/hotplug.d/*' -o -path '*/usr/sbin/*' \) -exec chmod +x {} \;
           python3 scripts/configure.py
-          cd firmware
-          # Install only selected packages from feeds, not every package in small-package.
-          python3 ../scripts/install-selected-feeds.py
-
-          # Enable the N1 Meson DWMAC controller for every ARM64 kernel config
-          # shipped by the selected ImmortalWrt revision.
-          mapfile -t arm_configs < <(
-            find target/linux/armsr -maxdepth 1 -type f -name 'config-*' -print | sort
-          )
-          if (( ${#arm_configs[@]} == 0 )); then
-            echo "No ARM64 kernel config found under target/linux/armsr" >&2
-            exit 1
-          fi
-          for kernel_config in "${arm_configs[@]}"; do
-            grep -q '^CONFIG_STMMAC_ETH=y$' "${kernel_config}" || \
-              echo 'CONFIG_STMMAC_ETH=y' >> "${kernel_config}"
-            grep -q '^CONFIG_DWMAC_MESON=y$' "${kernel_config}" || \
-              echo 'CONFIG_DWMAC_MESON=y' >> "${kernel_config}"
-          done
-
-          make defconfig
-          for kernel_config in "${arm_configs[@]}"; do
-            grep -q '^CONFIG_STMMAC_ETH=y$' "${kernel_config}"
-            grep -q '^CONFIG_DWMAC_MESON=y$' "${kernel_config}"
-          done
-          cd ..
+          (cd firmware && python3 ../scripts/install-selected-feeds.py && make defconfig)
           python3 scripts/configure.py --verify
-
-          immortalwrt_commit="$(git -C firmware rev-parse HEAD)"
-          honk_commit="$(git -C firmware/package/community-honk rev-parse HEAD)"
-          small_package_commit="$(git -C firmware/feeds/small_package rev-parse HEAD)"
-          amlogic_commit="$(git -C firmware/package/luci-app-amlogic rev-parse HEAD)"
-          argon_commit="$(git -C firmware/package/luci-theme-argon rev-parse HEAD)"
-          printf '%s\n' "${immortalwrt_commit}" > build-info/immortalwrt.commit
-          printf '%s\n' "${honk_commit}" > build-info/honk.commit
-          printf '%s\n' "${small_package_commit}" > build-info/small-package.commit
-          cat > build-info/dependencies.txt <<EOF
-          source_ref=${SOURCE_REF}
-          immortalwrt=${immortalwrt_commit}
-          small-package=${small_package_commit}
-          honk=${honk_commit}
-          luci-app-amlogic=${amlogic_commit}
-          luci-theme-argon=${argon_commit}
-          amlogic-s9xxx-openwrt=${PACKAGER_REF}
-          kernel_series=${KERNEL}
-          build_jobs=${BUILD_JOBS}
-          EOF
           cp firmware/.config build-info/firmware.config
-
       - name: Download sources
-        working-directory: firmware
-        run: make download -j"$(nproc)"
-
+        run: |
+          umask 022
+          python3 scripts/build.py download
       - name: Compile
-        working-directory: firmware
-        env:
-          MAKE_JOBS: ${{ env.BUILD_JOBS }}
         run: |
-          set -o pipefail
-          echo "Compiling with ${MAKE_JOBS} parallel job(s)"
-          # Keep the full verbose log as an artifact; show only build stages and
-          # actionable errors in the live Actions log.
-          make -j"${MAKE_JOBS}" V=s 2>&1 | tee ../build-info/build.log | awk '/(^make.* -C .* (compile|install|prepare|configure|check)(\/.*)?$|ERROR:|error:|fatal error:|undefined reference|No space left on device|Killed signal|\*\*\*)/ { print; fflush() }'
-
-      - name: Collect root filesystem
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import shutil
-          import tarfile
-
-          target = Path("firmware/bin/targets/armsr/armv8")
-          info = Path("build-info")
-          info.mkdir(exist_ok=True)
-          if not target.is_dir():
-              raise SystemExit(f"Target output directory does not exist: {target}")
-
-          listing = "\n".join(
-              f"{p.name}\t{p.stat().st_size} bytes"
-              for p in sorted(target.glob("*")) if p.is_file()
-          )
-          print("ARM64 build outputs:\n" + (listing or "(none)"))
-          (info / "target-files.txt").write_text(listing + "\n")
-
-          # image.mk can emit shared and per-device rootfs archives.
-          # Prefer the generic device archive with its device package set.
-          roots = sorted(target.glob("*rootfs.tar.gz"))
-          generic = [p for p in roots if p.name.endswith("-generic-rootfs.tar.gz")]
-          candidates = generic if generic else roots
-          if len(candidates) != 1:
-              raise SystemExit(
-                  "Expected one generic ARM64 rootfs or one unambiguous fallback; "
-                  f"found: {[p.name for p in roots]}"
-              )
-          rootfs = candidates[0]
-          with tarfile.open(rootfs, "r:gz") as archive:
-              names = {m.name.removeprefix("./").rstrip("/") for m in archive}
-          required = {
-              "etc/openwrt_release",
-              "etc/uci-defaults/99-n1-router",
-              "usr/sbin/n1-check",
-          }
-          missing = required - names
-          btrfs_tools = {"usr/bin/mkfs.btrfs", "usr/sbin/mkfs.btrfs"}
-          if not (names & btrfs_tools):
-              missing.add("mkfs.btrfs (provided by btrfs-progs)")
-          if "usr/bin/btrfs" not in names and "usr/sbin/btrfs" not in names:
-              missing.add("btrfs (provided by btrfs-progs)")
-          if missing:
-              raise SystemExit(f"Rootfs is missing required files: {sorted(missing)}")
-
-          Path("rootfs").mkdir(exist_ok=True)
-          shutil.copy2(rootfs, Path("rootfs") / rootfs.name)
-          print(f"Selected rootfs: {rootfs}")
-
-          for manifest in target.glob("*.manifest"):
-              shutil.copy2(manifest, info / manifest.name)
-          PY
-
-      - name: Upload root filesystem artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          umask 022
+          python3 scripts/build.py compile
+      - name: Collect and check userspace rootfs
+        run: python3 scripts/collect-rootfs.py
+      - name: Upload userspace rootfs (not flashable)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: n1-rootfs
           path: rootfs/*rootfs.tar.gz
           if-no-files-found: error
-          retention-days: 14
           compression-level: 0
-
-      - name: Package N1 image
-        id: pack
-        uses: ophub/amlogic-s9xxx-openwrt@57230c295951abe0f0cf93e1c9df08e392f6346a
-        with:
-          openwrt_path: rootfs/*rootfs.tar.gz
-          openwrt_board: s905d
-          openwrt_kernel: ${{ env.KERNEL }}
-          kernel_repo: ophub/kernel
-          kernel_usage: stable
-
-      - name: Upload N1 image artifact
-        if: env.PACKAGED_STATUS == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: n1-firmware-image
-          path: ${{ env.PACKAGED_OUTPUTPATH }}/
-          if-no-files-found: error
           retention-days: 14
-          compression-level: 0
-
-      - name: Prepare release
-        if: env.PACKAGED_STATUS == 'success'
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import hashlib
-          import os
-          import shutil
-
-          output = os.environ.get("PACKAGED_OUTPUTPATH", "")
-          if not output:
-              raise SystemExit("N1 packager did not set PACKAGED_OUTPUTPATH")
-          source = Path(output)
-          if not source.is_dir():
-              raise SystemExit(f"N1 output directory does not exist: {source}")
-          destination = Path("release")
-          destination.mkdir(exist_ok=True)
-
-          images = [
-              p for p in source.iterdir()
-              if p.is_file()
-              and p.name.endswith((".img", ".img.gz", ".img.xz"))
-          ]
-          if not images:
-              raise SystemExit("N1 packager did not produce an image")
-
-          checksums = []
-          for image in sorted(images):
-              target = destination / image.name
-              shutil.copy2(image, target)
-              digest = hashlib.sha256()
-              with target.open("rb") as stream:
-                  for block in iter(lambda: stream.read(1024 * 1024), b""):
-                      digest.update(block)
-              checksums.append(f"{digest.hexdigest()}  {target.name}")
-
-          (destination / "SHA256SUMS").write_text(
-              "\n".join(checksums) + "\n"
-          )
-
-          for name in (
-              "firmware.config",
-              "immortalwrt.commit",
-              "honk.commit",
-              "small-package.commit",
-              "dependencies.txt",
-              "target-files.txt",
-              "honk-packages.txt",
-          ):
-              shutil.copy2(Path("build-info") / name, destination / name)
-          PY
-
-      - name: Upload release bundle
-        if: env.PACKAGED_STATUS == 'success'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Package and audit N1 kernel, drivers and flash image
+        run: python3 scripts/package.py
+      - name: Prepare checksums and release bundle
+        run: python3 scripts/prepare-release.py
+      - name: Upload validated N1 image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: n1-release-bundle
           path: release/
           if-no-files-found: error
-          retention-days: 14
           compression-level: 0
-
-      - name: Upload build logs
+          retention-days: 14
+      - name: Upload build diagnostics
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: n1-build-info
           path: build-info/
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Write build summary
+      - name: Build summary
         if: always()
         run: |
           {
-            echo "## N1 ImmortalWrt build"
-            echo "- source_ref: \`${SOURCE_REF}\`"
-            echo "- kernel: \`${KERNEL}\`"
-            echo "- build_jobs: \`${BUILD_JOBS}\`"
-            if [[ -f build-info/immortalwrt.commit ]]; then
-              echo "- ImmortalWrt commit: \`$(cat build-info/immortalwrt.commit)\`"
+            echo '## Phicomm N1'
+            echo '- LAN: 192.168.3.1/24; Argon; Honk; BCM43455; RTL8821CU; USB Ethernet'
+            echo '- Full logs: n1-build-info artifact'
+            if [ -f build-info/image-validation.txt ]; then
+              cat build-info/image-validation.txt
+            else
+              echo '- Final image validation not completed; do not flash partial output.'
             fi
-            if [[ -f build-info/dependencies.txt ]]; then
-              echo
-              echo '```text'
-              cat build-info/dependencies.txt
-              echo '```'
-            fi
-          } >> "${GITHUB_STEP_SUMMARY}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   release:
     needs: build
-    if: >-
-      needs.build.result == 'success' &&
-      (github.event_name != 'workflow_dispatch' || inputs.publish_release)
+    if: needs.build.result == 'success' && (github.event_name == 'push' || inputs.publish_release)
     permissions:
       contents: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
     steps:
-      - name: Checkout project
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Download release bundle
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: n1-release-bundle
           path: release
-
-      - name: Publish release
+      - name: Publish verified image (hardware test still required)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
-          mapfile -t assets < <(find release -maxdepth 1 -type f -print | sort)
-          if (( ${#assets[@]} == 0 )); then
-            echo "Release bundle is empty" >&2
-            exit 1
-          fi
           tag="n1-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "${tag}" "${assets[@]}" \
-            --title "N1 ImmortalWrt ${tag}" \
-            --notes-file RELEASE-NOTES.md
+          gh release create "$tag" release/* --target "$GITHUB_SHA" \
+            --title "N1 ImmortalWrt ${tag}" --notes-file RELEASE-NOTES.md
