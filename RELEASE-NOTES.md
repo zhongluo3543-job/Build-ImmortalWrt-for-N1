@@ -1,15 +1,10 @@
-斐讯 N1 / S905D 主路由镜像。
+# Phicomm N1 / S905D
 
-默认配置：
-- LAN：板载 eth0，192.168.10.1/24。
-- DHCP：192.168.10.100—192.168.10.199。
-- WAN：自动识别 AX88179，DHCP 上网。
-- DNS：10000 条内存缓存，可使用过期 24 小时以内的记录。
-- LuCI 中文管理界面，首次登录后设置 root 密码。
-- 无线需要设置地区、SSID 和密码后启用。
-- honk 的选择结果见 honk-packages.txt。
-
-请先从 U 盘启动验证，再决定是否写入 eMMC。
-构建成功仅代表编译与打包成功，不代表已通过 N1 实机测试。
-内置无线、RTL8811CU、AX88179 需要打包内核提供匹配驱动与固件。
-启动后执行 n1-check 检查硬件。
+- 默认 LAN：192.168.3.1/24；DHCP 192.168.3.100–199。
+- Argon 主题；Honk + LuCI + GeoIP/GeoSite，无预置订阅/节点。
+- N1 BCM43455 SDIO Wi-Fi；RTL8821CU/RTL8811CU USB Wi-Fi（不承诺 AU）。
+- USB 有线：AX88179/178A、RTL8152/8153/8156、CDC-Ether/NCM、RNDIS。第一个匹配 USB 有线接口默认 DHCP WAN。
+- 最终镜像使用锁定 Ophub 内核/DTB/模块组合；构建阶段审核全部模块哈希、所需驱动、BPF/BTF 和 N1 firmware。
+- 中间 rootfs.tar.gz 不能直接刷机；使用最终 s905d.img.gz，核对 SHA256SUMS，先 U 盘启动验证。
+- eMMC 安装通过 Amlogic Service 由用户确认；会修改设备存储，先备份。不要向运行中的 eMMC 直接 dd。
+- 固件构建及离线校验不等于 AP/STA、Honk 数据流、USB 插拔和 eMMC 启动已经通过实机测试。具体以本次 Actions 与设备实测为准。

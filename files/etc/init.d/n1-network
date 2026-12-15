@@ -1,0 +1,9 @@
+#!/bin/sh /etc/rc.common
+# GNU kmod loads the entire matching dependency chain from modules.dep.
+START=18
+
+start() {
+    for module in brcmfmac rtw88_8821cu r8152 ax88179_178a cdc_ether cdc_ncm rndis_host sch_ingress cls_bpf act_bpf veth nft_queue nfnetlink_queue; do
+        modprobe "$module" 2>/dev/null || logger -t n1-network "Module unavailable: $module; run n1-check"
+    done
+}

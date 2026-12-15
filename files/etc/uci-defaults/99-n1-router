@@ -73,7 +73,6 @@ uci set dhcp.wan='dhcp'
 uci set dhcp.wan.interface='wan'
 uci set dhcp.wan.ignore='1'
 
-# 单独配置文件通过 dnsmasq 的 confdir 显式加载。
 mkdir -p /etc/dnsmasq.d
 uci set 'dhcp.@dnsmasq[0].confdir=/etc/dnsmasq.d'
 uci set 'dhcp.@dnsmasq[0].cachesize=10000'
@@ -94,14 +93,20 @@ driver="$(readlink -f "/sys/class/net/$iface/device/driver" 2>/dev/null)"
 driver="${driver##*/}"
 
 case "$driver" in
-    ax88179*)
-        [ "$(uci -q get network.wan.device)" = "$iface" ] && exit 0
-        uci set network.wan.device="$iface"
-        uci commit network
-        logger -t n1-wan "AX88179 assigned to WAN: $iface"
-        ubus call network reload >/dev/null 2>&1 || true
-        ;;
+    ax88179_178a|r8152|cdc_ether|cdc_ncm|rndis_host) ;;
+    *) exit 0 ;;
 esac
+
+current="$(uci -q get network.wan.device || true)"
+if [ -n "$current" ] && [ -e "/sys/class/net/$current" ]; then
+    [ "$current" = "$iface" ] && exit 0
+    exit 0
+fi
+
+uci set network.wan.device="$iface"
+uci commit network
+logger -t n1-wan "USB Ethernet assigned to WAN: $iface ($driver)"
+ubus call network reload >/dev/null 2>&1 || true
 EOF
 chmod +x /etc/hotplug.d/net/90-n1-wan
 
@@ -121,11 +126,11 @@ EOF
 chmod +x /etc/init.d/n1-wan-detect
 /etc/init.d/n1-wan-detect enable
 
-# Use Argon as the default LuCI theme.
+/etc/init.d/n1-network enable
+
 uci -q set luci.main.mediaurlbase='/luci-static/argon'
 uci commit luci
 
-# Point Amlogic Service firmware updates at this project's N1 releases.
 uci -q set amlogic.config.amlogic_firmware_repo='https://github.com/zhongluo3543-job/Build-ImmortalWrt-for-N1'
 uci -q set amlogic.config.amlogic_firmware_tag='n1-'
 uci -q set amlogic.config.amlogic_firmware_suffix='.img.gz'

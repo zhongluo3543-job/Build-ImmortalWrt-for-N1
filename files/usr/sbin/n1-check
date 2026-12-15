@@ -3,6 +3,16 @@
 printf '=== Kernel ===\n'
 uname -a
 
+printf '\n=== Honk / matching kernel checks ===\n'
+[ -r /sys/kernel/btf/vmlinux ] && echo 'Kernel BTF: present' || echo 'FAIL: kernel BTF missing'
+command -v honk-core || echo 'FAIL: honk-core missing'
+for module in brcmfmac rtw88_8821cu r8152 ax88179_178a sch_ingress cls_bpf act_bpf veth nft_queue; do
+    printf '%s: ' "$module"
+    modinfo -F vermagic "$module" 2>/dev/null || echo 'FAIL: module missing'
+done
+printf 'Honk service: '
+/etc/init.d/honk status 2>&1 || true
+
 printf '\n=== Network drivers ===\n'
 for path in /sys/class/net/*; do
     [ -e "$path" ] || continue
