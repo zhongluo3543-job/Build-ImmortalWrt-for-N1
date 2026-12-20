@@ -123,10 +123,8 @@ jobs:
       - name: Compile
         working-directory: firmware
         run: |
-          set -o pipefail
-          # Keep the full compiler/package-install diagnostics. OpenWrt's default
-          # quiet output hides the actual cause of failures at package/install.
-          make -j1 V=s 2>&1 | tee ../build-info/build.log
+          # Use OpenWrt's normal concise build output and parallel compilation.
+          make -j$(nproc)
 
       - name: Collect root filesystem
         run: |
