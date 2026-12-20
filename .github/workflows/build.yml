@@ -78,6 +78,13 @@ jobs:
           grep -q '^src-git small_package ' feeds.conf.default || \
             echo 'src-git small_package https://github.com/kenzok8/small-package.git' >> feeds.conf.default
           ./scripts/feeds update -a
+          # The current small-package feed contains a malformed, unselected
+          # sunpanel package. OpenWrt's package metadata scan fails on it even
+          # though this build does not use it. Exclude only that broken package.
+          if [ -f feeds/small_package/sunpanel/Makefile ]; then
+            echo "Excluding malformed, unused small-package/sunpanel"
+            rm -rf feeds/small_package/sunpanel
+          fi
           git clone --depth 1 --recurse-submodules \
             https://github.com/kenzok8/openwrt-honk.git \
             package/community-honk
