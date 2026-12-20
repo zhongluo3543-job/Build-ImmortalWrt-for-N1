@@ -26,6 +26,9 @@ base_packages = [
     "coreutils-dd", "coreutils-df", "coreutils-nohup",
     "coreutils-tail", "coreutils-timeout", "coreutils-touch",
     "coreutils-tr", "coreutils-truncate", "gawk", "getopt",
+    # Explicitly install feed packages required by custom Honk and Argon Makefiles.
+    # Feed dependencies are not copied into package/ unless selected for feed install.
+    "v2ray-geoip", "v2ray-geosite", "wget-ssl",
     "lm-sensors", "zoneinfo-america", "zoneinfo-asia",
     "zoneinfo-core", "zoneinfo-europe",
 ]
