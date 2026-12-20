@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+NVRAM="/lib/firmware/brcm/brcmfmac43455-sdio.phicomm,n1.txt"
+ETH_MAC_FILE="/sys/class/net/eth0/address"
+
+[ -s "$NVRAM" ] || exit 0
+[ -r "$ETH_MAC_FILE" ] || exit 0
+
+eth_mac="$(tr 'A-F' 'a-f' < "$ETH_MAC_FILE" | tr -d ':')"
+case "$eth_mac" in
+    ''|*[!0-9a-f]*) exit 0 ;;
+esac
+[ "${#eth_mac}" -eq 12 ] || exit 0
+
+# The N1 Wi-Fi MAC convention is eth0 MAC minus one.
+wifi_hex="$(printf '%012x' "$((0x$eth_mac - 1))")"
+wifi_mac="$(printf '%s' "$wifi_hex" | sed 's/../&:/g; s/:$//')"
+
+if ! grep -q '^macaddr=' "$NVRAM"; then
+    logger -t n1-wifi "N1 NVRAM has no macaddr field; leaving it unchanged"
+    exit 0
+fi
+
+sed -i "s/^macaddr=.*/macaddr=$wifi_mac/" "$NVRAM"
+logger -t n1-wifi "Set BCM43455 Wi-Fi MAC to $wifi_mac based on eth0"
+
+if lsmod | grep -q '^brcmfmac '; then
+    rmmod brcmfmac 2>/dev/null || true
+    modprobe brcmfmac 2>/dev/null || true
+fi
+
+exit 0

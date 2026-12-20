@@ -1,11 +1,6 @@
 name: Build ImmortalWrt for N1
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/build.yml
-      - scripts/patch-amlogic-installer.py
   workflow_dispatch:
     inputs:
       source_ref:
@@ -17,8 +12,8 @@ on:
         default: ""
         required: false
       kernel:
-        description: "ophub 提供的 N1 内核系列"
-        default: "6.12.y"
+        description: "Ophub Flippy 内核系列；默认自动使用 6.18.y 最新版本"
+        default: "6.18.y"
         required: true
 
 permissions:
@@ -100,19 +95,18 @@ jobs:
         env:
           HONK_PACKAGE: ${{ inputs.honk_package || '' }}
         run: |
+          python3 -m py_compile scripts/*.py
+          # Download the N1-calibrated BCM43455 NVRAM and matching firmware/CLM.
+          python3 scripts/install-n1-wifi-firmware.py
           cp -a files firmware/files
+          chmod +x firmware/files/etc/uci-defaults/98-n1-wifi-mac
           chmod +x firmware/files/etc/uci-defaults/99-n1-router
           chmod +x firmware/files/usr/sbin/n1-check
           python3 scripts/configure.py
           cd firmware
           # Install only selected packages from feeds, not every package in small-package.
           python3 ../scripts/install-selected-feeds.py
-          # Explicitly enable the N1 Meson DWMAC controller in the ARM64 config.
-          grep -q '^CONFIG_STMMAC_ETH=y$' target/linux/armsr/config-6.12 || \
-            echo 'CONFIG_STMMAC_ETH=y' >> target/linux/armsr/config-6.12
-          grep -q '^CONFIG_DWMAC_MESON=y$' target/linux/armsr/config-6.12 || \
-            echo 'CONFIG_DWMAC_MESON=y' >> target/linux/armsr/config-6.12
-          make defconfig
+           make defconfig
           cd ..
           python3 scripts/configure.py --verify
           git -C firmware rev-parse HEAD > build-info/immortalwrt.commit
@@ -166,8 +160,12 @@ jobs:
               names = {m.name.removeprefix("./").rstrip("/") for m in archive}
           required = {
               "etc/openwrt_release",
+              "etc/uci-defaults/98-n1-wifi-mac",
               "etc/uci-defaults/99-n1-router",
               "usr/sbin/n1-check",
+              "lib/firmware/brcm/brcmfmac43455-sdio.phicomm,n1.bin",
+              "lib/firmware/brcm/brcmfmac43455-sdio.phicomm,n1.clm_blob",
+              "lib/firmware/brcm/brcmfmac43455-sdio.phicomm,n1.txt",
           }
           missing = required - names
           btrfs_tools = {"usr/bin/mkfs.btrfs", "usr/sbin/mkfs.btrfs"}
@@ -199,9 +197,15 @@ jobs:
         with:
           openwrt_path: rootfs/*rootfs.tar.gz
           openwrt_board: s905d
-          openwrt_kernel: ${{ inputs.kernel || '6.12.y' }}
+          openwrt_kernel: ${{ inputs.kernel || '6.18.y' }}
           kernel_repo: ophub/kernel
-          kernel_usage: stable
+          kernel_usage: flippy
+
+      - name: Verify N1 image kernel modules and Wi-Fi firmware
+        if: env.PACKAGED_STATUS == 'success'
+        env:
+          N1_KERNEL_SERIES: ${{ inputs.kernel || '6.18.y' }}
+        run: sudo python3 scripts/verify-n1-image.py
 
       - name: Upload N1 image artifact
         if: env.PACKAGED_STATUS == 'success'

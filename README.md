@@ -26,7 +26,8 @@
 - 默认安装 wifi-scripts，提供完整的无线配置管理脚本。
 - 默认安装 Argon 主题，并设置为 LuCI 默认主题。
 - 默认集成 Ophub Amlogic Service（luci-app-amlogic），提供 eMMC 安装、固件/内核更新及配置备份恢复功能。
-- Amlogic Service 的固件更新源指向本项目 GitHub Releases（标签前缀 n1-、文件后缀 .img.gz）；内核更新源指向 ophub/kernel 的 kernel_stable。
+- Amlogic Service 的固件更新源指向本项目 GitHub Releases（标签前缀 n1-、文件后缀 .img.gz）；内核更新源指向 ophub/kernel 的 kernel_flippy。
+- N1 打包默认使用 Flippy 内核 6.18.y 系列，并自动选择 kernel_flippy 中该系列的最新版本；可在手动运行工作流时改选其他系列。
 - 不预置无线名称与密码，首次启动后通过 LuCI 配置。
 - 上级网络不能与 LAN 使用同一个网段。
 - PPPoE 不在本项目的默认上网配置中。
@@ -54,36 +55,55 @@ dnsmasq 缓存最多 10000 条记录。
 DNS 缓存无法让已经断开的互联网恢复连接。
 若 honk 接管 DNS，需要保证其转发链路仍使用该 dnsmasq 实例。
 
-## N1 内核与网卡驱动
+## N1 板载无线与 Ophub 内核
 
-本项目使用 ImmortalWrt 的 armsr/armv8 根文件系统，
-再由 ophub/amlogic-s9xxx-openwrt 使用 `ophub/kernel` 提供的内核打包为 N1 镜像。
+本项目使用 ImmortalWrt 的 armsr/armv8 根文件系统，再由
+`ophub/amlogic-s9xxx-openwrt` 打包为 N1 镜像。最终内核与
+`/lib/modules` 均来自同一份 `ophub/kernel` 发布包，默认选择
+`kernel_flippy`（Flippy 大佬维护的稳定主线内核），系列为 `6.18.y`，
+自动跟随该系列最新版本。
 
-编译配置中已明确选择：
-- 内置 BCM43455 SDIO：`kmod-brcmfmac`、`CONFIG_BRCMFMAC_SDIO=y`、
-  `cypress-firmware-43455-sdio`、`brcmfmac-nvram-43455-sdio`。
-- USB 网卡通用层、CDC-Ether/NCM、ASIX AX88179、Realtek RTL8152 内核包。
-- USB 无线网卡：`kmod-rtw88-8821cu`（覆盖 RTL8811CU/RTL8821CU 系列）及 `kmod-rtl8xxxu`。
-- N1 板载 Meson DWMAC 有线控制器由最终 Amlogic 内核提供。
+### BCM43455 SDIO 固件移植
 
-**重要限制：**这些 kmod 在 ImmortalWrt 根文件系统构建时选择和编译，
-而最终启动内核来自独立的 `ophub/kernel`。两边的内核版本/ABI 必须一致；
-仅在根文件系统配置中选择 kmod，并不能自动保证它们能被 Ophub 内核加载。
-因此构建后还必须核对最终镜像的 `uname -r`、模块 vermagic 和驱动文件。
+LEDE 的 `brcmfmac-firmware-43455-sdio-phicomm-n1` 包提供了 N1 固件文件名映射，
+但其 N1 NVRAM 链接实际指向 Raspberry Pi 4 Model B 的 NVRAM，并非 N1 专用校准表。
+本项目改用 `unifreq/openwrt_packit` 中的 N1 专用
+`brcmfmac43455-sdio.phicomm,n1.txt`，同时配套同一来源的 BCM43455
+`.bin` 固件和 `.clm_blob` 信道限制数据库。下载固定到已验证的源码提交，
+并校验 Git blob SHA-1，避免上游文件意外变化。
 
-本项目当前还没有在最终 N1 镜像中验证所有驱动的 ABI 匹配。
-RTL8811CU（USB Wi-Fi）驱动也需要由最终内核/匹配模块另行提供；
-它不是 N1 板载 BCM43455 SDIO 驱动。
+文件安装到 `/lib/firmware/brcm/`，同时提供驱动可识别的 N1 专用文件名。
+首次启动时根据板载 eth0 MAC 地址调整 NVRAM 中的 Wi-Fi MAC（减 1），
+避免不同 N1 设备使用同一默认 MAC。工作流会检查固件文件和关键 NVRAM 校准字段。
 
-启动后通过 SSH 执行：
-    n1-check
+### 内核模块与 ABI
 
-如果有无线 PHY 但没有 /etc/config/wireless，可以执行：
-    wifi config
+**不再在 ImmortalWrt 根文件系统中编译/安装任何硬件 kmod。**
+Ophub 打包器会先清空 rootfs 原有的 `/lib/modules`，再从所选 Flippy
+内核发布包中提取匹配版本的模块。因此板载 `brcmfmac`、USB 网卡驱动、
+RTL8811CU/RTL8821CU 相关模块必须由该 Ophub 内核包提供，不能混用
+ImmortalWrt 编译出来的 kmod。
 
-然后在 LuCI 配置无线。
-网卡能连接上级 Wi-Fi，不等于支持稳定运行 AP；
-以 iw phy 列出的接口模式及实机测试为准。
+打包后验证步骤会挂载最终 N1 镜像，检查：
+- Ophub 内核标签为 `flippy`，版本属于工作流选择的内核系列；
+- `brcmfmac`、`brcmutil`、`cfg80211`、`mac80211`；
+- `rtw88_8821cu`、`rtl8xxxu`、`ax88179_178a`、`cdc_ether`、`r8152`；
+- N1 专用 BCM43455 `.bin`、NVRAM `.txt` 和 `.clm_blob`。
+
+任一关键模块或固件缺失，工作流会停止，不发布不完整镜像。
+这项检查验证的是镜像内模块与固件齐备；仍需 N1 实机确认无线能正常发射、
+2.4GHz/5GHz 频段和信道符合实际地区要求。
+
+启动后通过 SSH 执行 `n1-check` 查看内核、驱动、固件、无线 PHY 和监管域。
+如果有无线 PHY 但没有 `/etc/config/wireless`，可以执行 `wifi config`，
+然后在 LuCI 设置实际使用地区、SSID 和密码。项目不强制写入国家码，
+请按设备实际使用国家/地区设置。
+
+## 额外维护与网络诊断工具
+
+吸收其他构建项目中实用且不接管代理/DNS 的工具：`htop`、
+`iperf3`、`tcpdump` 和 `ethtool`。不默认安装 Nikki、PassWall、
+OpenClash、v2rayA 或 MosDNS，避免与 Honk、dnsmasq 和防火墙规则重复接管。
 
 ## 编译时间
 

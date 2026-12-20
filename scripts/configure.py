@@ -9,13 +9,11 @@ selection = info / "honk-packages.txt"
 
 base_packages = [
     "luci", "wifi-scripts", "luci-theme-argon", "luci-app-amlogic",
-    # N1 onboard BCM43455 SDIO wireless + common USB Ethernet adapters.
-    "kmod-brcmfmac", "cypress-firmware-43455-sdio",
-    "brcmfmac-nvram-43455-sdio",
-    "kmod-usb-net", "kmod-usb-net-cdc-ether", "kmod-usb-net-cdc-ncm",
-    "kmod-usb-net-asix-ax88179", "kmod-usb-net-rtl8152",
-    "kmod-rtw88-8821cu", "kmod-rtl8xxxu",
+    # Wireless userspace only. Kernel modules come from the exact Ophub Flippy kernel archive.
+    "iw", "iwinfo", "wireless-regdb",
     "wpad-mesh-openssl", "hostapd-common", "wpa-cli",
+    # Useful maintenance and network diagnostics absorbed from the other builds.
+    "htop", "iperf3", "tcpdump", "ethtool",
     "rpcd", "rpcd-mod-ucode", "bash", "blkid", "block-mount",
     "curl", "dosfstools", "e2fsprogs", "fdisk", "jq", "losetup",
     "lsblk", "parted", "perl", "pv", "uuidgen",
@@ -44,10 +42,19 @@ if "--verify" in sys.argv:
         package for package in required
         if f"CONFIG_PACKAGE_{package}=y" not in enabled
     ]
-    if "CONFIG_BRCMFMAC_SDIO=y" not in enabled:
-        missing.append("BRCMFMAC_SDIO(SDIO)")
-    if "CONFIG_DRIVER_11AC_SUPPORT=y" not in enabled:
-        missing.append("DRIVER_11AC_SUPPORT")
+    forbidden_kmods = (
+        "kmod-brcmfmac",
+        "kmod-usb-net",
+        "kmod-usb-net-cdc-ether",
+        "kmod-usb-net-cdc-ncm",
+        "kmod-usb-net-asix-ax88179",
+        "kmod-usb-net-rtl8152",
+        "kmod-rtw88-8821cu",
+        "kmod-rtl8xxxu",
+    )
+    for package in forbidden_kmods:
+        if f"CONFIG_PACKAGE_{package}=y" in enabled:
+            missing.append(f"{package} must come from the Ophub kernel, not ImmortalWrt")
     if missing:
         raise SystemExit(
             "软件包不存在或依赖不满足：" + ", ".join(missing)
@@ -106,7 +113,6 @@ config = [
     "CONFIG_PACKAGE_luci=y",
     "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y",
     "CONFIG_PACKAGE_wpad-mesh-openssl=y",
-    "CONFIG_BRCMFMAC_SDIO=y",
     "CONFIG_DRIVER_11AC_SUPPORT=y",
     "# CONFIG_PACKAGE_wpad-basic-mbedtls is not set",
     "# CONFIG_PACKAGE_wpad-basic-openssl is not set",

@@ -130,7 +130,7 @@ uci -q set amlogic.config.amlogic_firmware_repo='https://github.com/zhongluo3543
 uci -q set amlogic.config.amlogic_firmware_tag='n1-'
 uci -q set amlogic.config.amlogic_firmware_suffix='.img.gz'
 uci -q set amlogic.config.amlogic_kernel_path='https://github.com/ophub/kernel'
-uci -q set amlogic.config.amlogic_kernel_tags='kernel_stable'
+uci -q set amlogic.config.amlogic_kernel_tags='kernel_flippy'
 uci commit amlogic
 
 exit 0

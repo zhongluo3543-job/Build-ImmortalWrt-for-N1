@@ -22,6 +22,26 @@ done
 printf '\n=== Wireless PHYs ===\n'
 iw phy 2>&1
 
+printf '\n=== BCM43455 N1 firmware ===\n'
+for file in \
+    /lib/firmware/brcm/brcmfmac43455-sdio.phicomm,n1.bin \
+    /lib/firmware/brcm/brcmfmac43455-sdio.phicomm,n1.clm_blob \
+    /lib/firmware/brcm/brcmfmac43455-sdio.phicomm,n1.txt; do
+    if [ -s "$file" ]; then
+        ls -l "$file"
+    else
+        echo "MISSING: $file"
+    fi
+done
+grep -E '^(macaddr|boardflags3|pa2ga0|pa5ga0)=' \
+    /lib/firmware/brcm/brcmfmac43455-sdio.phicomm,n1.txt 2>/dev/null || true
+
+printf '\n=== Loaded wireless modules ===\n'
+lsmod | grep -E 'brcmfmac|brcmutil|cfg80211|mac80211|rtw88|rtl8xxxu' || true
+
+printf '\n=== Wireless regulatory domain ===\n'
+iw reg get 2>&1 || true
+
 printf '\n=== Wireless configuration ===\n'
 uci -q show wireless
 
