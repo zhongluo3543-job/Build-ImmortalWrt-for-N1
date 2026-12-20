@@ -106,7 +106,7 @@ jobs:
           cd firmware
           # Install only selected packages from feeds, not every package in small-package.
           python3 ../scripts/install-selected-feeds.py
-           make defconfig
+          make defconfig
           cd ..
           python3 scripts/configure.py --verify
           git -C firmware rev-parse HEAD > build-info/immortalwrt.commit
@@ -205,7 +205,7 @@ jobs:
         if: env.PACKAGED_STATUS == 'success'
         env:
           N1_KERNEL_SERIES: ${{ inputs.kernel || '6.18.y' }}
-        run: sudo python3 scripts/verify-n1-image.py
+        run: sudo --preserve-env=PACKAGED_OUTPUTPATH,N1_KERNEL_SERIES python3 scripts/verify-n1-image.py
 
       - name: Upload N1 image artifact
         if: env.PACKAGED_STATUS == 'success'
