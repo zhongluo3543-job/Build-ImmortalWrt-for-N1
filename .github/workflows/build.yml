@@ -131,21 +131,8 @@ jobs:
         working-directory: firmware
         run: |
           set -o pipefail
-          # Keep OpenWrt's concise default output, while saving it as an artifact
-          # so the first failing package can be diagnosed even if the UI log is hard to open.
-          if make -j$(nproc) 2>&1 | tee ../build-info/build.log; then
-            exit 0
-          else
-            status=${PIPESTATUS[0]}
-            echo "Parallel build failed; collecting a serial verbose diagnostic log."
-            make -j1 V=s > ../build-info/build-verbose.log 2>&1
-            diagnostic_status=$?
-            tail -n 160 ../build-info/build-verbose.log
-            if [ "$diagnostic_status" -ne 0 ]; then
-              exit "$diagnostic_status"
-            fi
-            exit "$status"
-          fi
+          # Build serially to avoid parallel package/install races; retain concise output.
+          make -j1 2>&1 | tee ../build-info/build.log
 
       - name: Collect root filesystem
         run: |
