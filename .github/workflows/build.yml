@@ -123,8 +123,10 @@ jobs:
       - name: Compile
         working-directory: firmware
         run: |
-          # Use OpenWrt's normal concise build output and parallel compilation.
-          make -j$(nproc)
+          set -o pipefail
+          # Keep OpenWrt's concise default output, while saving it as an artifact
+          # so the first failing package can be diagnosed even if the UI log is hard to open.
+          make -j$(nproc) 2>&1 | tee ../build-info/build.log
 
       - name: Collect root filesystem
         run: |
