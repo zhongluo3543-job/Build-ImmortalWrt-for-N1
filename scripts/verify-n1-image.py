@@ -82,10 +82,19 @@ with tempfile.TemporaryDirectory(prefix="n1-image-check-") as tmp:
                 if name == "modules.builtin":
                     builtin_text += (Path(current) / name).read_text(errors="ignore")
 
+        # Broad USB Ethernet / USB tethering support. These modules must come
+        # from the exact Ophub Flippy kernel archive, never ImmortalWrt kmods.
         expected_modules = (
+            # N1 onboard Wi-Fi and the existing USB Wi-Fi adapter.
             "brcmfmac", "brcmutil", "cfg80211", "mac80211",
-            "rtw88_8821cu", "rtl8xxxu", "ax88179_178a",
-            "cdc_ether", "r8152",
+            "rtw88_8821cu", "rtl8xxxu",
+            # USB networking core and common Ethernet adapters.
+            "usbnet", "mii", "r8152", "rtl8150", "asix",
+            "ax88179_178a", "smsc95xx", "lan78xx",
+            "dm9601", "gl620a",
+            # USB Ethernet class devices and phone tethering.
+            "cdc_ether", "cdc_subset", "cdc_eem",
+            "rndis_host", "cdc_ncm", "cdc_mbim",
         )
         missing = [
             module for module in expected_modules
@@ -117,7 +126,7 @@ with tempfile.TemporaryDirectory(prefix="n1-image-check-") as tmp:
 
         print(f"Verified final N1 image: {source.name}")
         print(f"Ophub Flippy kernel: {kernel_line}")
-        print("Required wireless, USB Ethernet modules and N1 BCM43455 firmware are present.")
+        print("Required N1 Wi-Fi, broad USB Ethernet/tethering modules and BCM43455 firmware are present.")
     finally:
         if mounted:
             subprocess.run(["umount", str(mountpoint)], check=False)
