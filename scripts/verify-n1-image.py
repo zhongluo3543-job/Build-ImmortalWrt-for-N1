@@ -73,6 +73,15 @@ with tempfile.TemporaryDirectory(prefix="n1-image-check-") as tmp:
         if not modules_root.is_dir():
             raise SystemExit("Final image has no /lib/modules from Ophub")
 
+        # Ensure CDC-NCM is loaded automatically on boot for AX88179A devices
+        # that expose their active USB interface as CDC-NCM (class 02/0d).
+        autoload_file = mountpoint / "etc/modules.d/usb-net-cdc-ncm"
+        if not autoload_file.is_file():
+            raise SystemExit("Final image is missing CDC-NCM boot autoload configuration")
+        autoload_modules = autoload_file.read_text(errors="replace").split()
+        if "cdc_ncm" not in autoload_modules:
+            raise SystemExit("CDC-NCM boot autoload configuration does not contain cdc_ncm")
+
         module_files = set()
         builtin_text = ""
         for current, dirs, files in os.walk(modules_root):
