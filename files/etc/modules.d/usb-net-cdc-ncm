@@ -1,0 +1,2 @@
+# Load the CDC-NCM USB Ethernet driver at boot.
+cdc_ncm
