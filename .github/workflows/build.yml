@@ -7,9 +7,6 @@ on:
         description: "ImmortalWrt 25.12 分支、标签或提交"
         default: "openwrt-25.12"
         required: true
-        type: choice
-        options:
-          - 6.18.y
       honk_package:
         description: "honk 包名；留空则自动检测唯一的 LuCI 插件"
         default: ""
@@ -18,6 +15,9 @@ on:
         description: "N1 定制内核系列；默认自动使用 6.18.y 最新版本"
         default: "6.18.y"
         required: true
+        type: choice
+        options:
+          - 6.18.y
 
 permissions:
   contents: write
