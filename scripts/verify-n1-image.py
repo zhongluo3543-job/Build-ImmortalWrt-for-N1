@@ -56,8 +56,8 @@ with tempfile.TemporaryDirectory(prefix="n1-image-check-") as tmp:
         if not release.is_file():
             raise SystemExit("Final image is missing /etc/ophub-release")
         release_text = release.read_text(errors="replace")
-        if "KERNEL_TAGS='flippy'" not in release_text:
-            raise SystemExit("Final image does not use Ophub kernel_flippy")
+        if "KERNEL_TAGS='n1'" not in release_text:
+            raise SystemExit("Final image does not use the project-built N1 kernel")
         kernel_line = next(
             (line for line in release_text.splitlines()
              if line.startswith("KERNEL_VERSION=")),
@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory(prefix="n1-image-check-") as tmp:
                     builtin_text += (Path(current) / name).read_text(errors="ignore")
 
         # Broad USB Ethernet / USB tethering support. These modules must come
-        # from the exact Ophub Flippy kernel archive, never ImmortalWrt kmods.
+        # from the project-built N1 kernel archive, never ImmortalWrt kmods.
         expected_modules = (
             # N1 onboard Wi-Fi and the existing USB Wi-Fi adapter.
             "brcmfmac", "brcmutil", "cfg80211", "mac80211",
@@ -134,7 +134,7 @@ with tempfile.TemporaryDirectory(prefix="n1-image-check-") as tmp:
                 raise SystemExit(f"N1 NVRAM calibration missing: {value}")
 
         print(f"Verified final N1 image: {source.name}")
-        print(f"Ophub Flippy kernel: {kernel_line}")
+        print(f"Project-built N1 kernel: {kernel_line}")
         print("Required N1 Wi-Fi, broad USB Ethernet/tethering modules and BCM43455 firmware are present.")
     finally:
         if mounted:
