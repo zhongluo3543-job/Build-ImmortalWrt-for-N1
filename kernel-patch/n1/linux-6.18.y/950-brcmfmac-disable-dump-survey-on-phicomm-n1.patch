@@ -27,7 +27,7 @@ index 000000000000..111111111111 100644
  #include <net/cfg80211.h>
  #include <net/netlink.h>
  #include <uapi/linux/if_arp.h>
-@@ -8646,4 +8646,5 @@
+@@ -8645,4 +8645,5 @@
  #if !defined(CONFIG_ARCH_BCM2835)
 -	if (brcmf_feat_is_enabled(ifp, BRCMF_FEAT_DUMP_OBSS))
 +	if (brcmf_feat_is_enabled(ifp, BRCMF_FEAT_DUMP_OBSS) &&
