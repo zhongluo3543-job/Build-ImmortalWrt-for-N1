@@ -7,6 +7,9 @@ on:
         description: "ImmortalWrt 25.12 分支、标签或提交"
         default: "openwrt-25.12"
         required: true
+        type: choice
+        options:
+          - 6.18.y
       honk_package:
         description: "honk 包名；留空则自动检测唯一的 LuCI 插件"
         default: ""
@@ -74,7 +77,7 @@ jobs:
           kernel_auto: true
           kernel_package: all
           kernel_toolchain: gcc
-          config_flavor: stable
+          kernel_config: kernel-config/n1
           kernel_patch: kernel-patch/n1
           auto_patch: true
           kernel_sign: -n1
