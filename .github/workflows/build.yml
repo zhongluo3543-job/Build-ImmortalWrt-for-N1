@@ -12,7 +12,7 @@ on:
         default: ""
         required: false
       kernel:
-        description: "Ophub Flippy 内核系列；默认自动使用 6.18.y 最新版本"
+        description: "N1 定制内核系列；默认自动使用 6.18.y 最新版本"
         default: "6.18.y"
         required: true
 
@@ -24,7 +24,83 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  build-kernel:
+    name: Build N1-patched Linux kernel
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    env:
+      TZ: Asia/Shanghai
+
+    steps:
+      - name: Checkout project and N1 kernel patch
+        uses: actions/checkout@v4
+
+      - name: Prepare kernel build environment
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install $(curl -fsSL https://ophub.org/ubuntu2404-build-armbian-depends)
+          sudo apt-get -y autoremove --purge
+          sudo apt-get clean
+
+          root_avail=$(df --block-size=1G / | tail -1 | awk '{print $4}')
+          root_size=$((root_avail - 4))
+          [[ "$root_size" -gt 0 ]] || {
+            echo "Insufficient disk space for kernel build: ${root_avail}G available"
+            exit 1
+          }
+
+          sudo truncate -s "${root_size}"G /root.img
+          build_dev=$(sudo losetup --find --show /root.img)
+          sudo mkfs.xfs -f -i sparse=0 -b size=4096 "$build_dev"
+          sudo mkdir -p /builder
+          sudo mount "$build_dev" /builder
+          sudo chown -R runner:runner /builder
+          df -Th
+
+      - name: Restore kernel compiler cache
+        uses: actions/cache@v4
+        with:
+          path: /builder/ccache
+          key: n1-kernel-${{ inputs.kernel || '6.18.y' }}-${{ github.sha }}
+          restore-keys: |
+            n1-kernel-${{ inputs.kernel || '6.18.y' }}-
+
+      - name: Compile N1 kernel with board-specific brcmfmac fix
+        uses: ophub/amlogic-s9xxx-armbian@main
+        with:
+          build_target: kernel
+          kernel_source: unifreq/linux-6.18.y@main
+          kernel_version: ${{ inputs.kernel || '6.18.y' }}
+          kernel_auto: true
+          kernel_package: all
+          kernel_toolchain: gcc
+          config_flavor: stable
+          kernel_patch: kernel-patch/n1
+          auto_patch: true
+          kernel_sign: -n1
+          generate_name_suffix: false
+          delete_source: true
+          docker_hostpath: /builder
+          docker_image: ophub/armbian-resolute:arm64
+
+      - name: Publish N1 kernel archive
+        if: env.PACKAGED_STATUS == 'success'
+        uses: ophub/upload-to-releases@main
+        with:
+          tag: kernel_n1
+          artifacts: ${{ env.PACKAGED_OUTPUTPATH }}/*
+          allow_updates: true
+          remove_artifacts: false
+          replaces_artifacts: true
+          make_latest: false
+          gh_token: ${{ secrets.GITHUB_TOKEN }}
+          body: |
+            N1-specific kernel built from unifreq/linux-6.18.y.
+            Includes the Phicomm N1 BCM43455 brcmfmac dump_survey latency fix.
+            Survey-based channel noise/utilization statistics are disabled only on Phicomm N1.
+
   build:
+    needs: build-kernel
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
@@ -205,8 +281,8 @@ jobs:
           openwrt_path: rootfs/*rootfs.tar.gz
           openwrt_board: s905d
           openwrt_kernel: ${{ inputs.kernel || '6.18.y' }}
-          kernel_repo: ophub/kernel
-          kernel_usage: flippy
+          kernel_repo: ${{ github.repository }}
+          kernel_usage: n1
 
       - name: Verify N1 image kernel modules and Wi-Fi firmware
         if: env.PACKAGED_STATUS == 'success'
