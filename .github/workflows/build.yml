@@ -168,6 +168,7 @@ jobs:
               "etc/openwrt_release",
               "etc/uci-defaults/98-n1-wifi-mac",
               "etc/uci-defaults/99-n1-router",
+              "etc/modules.d/usb-net-cdc-ncm",
               "usr/sbin/n1-check",
               "lib/firmware/brcm/brcmfmac43455-sdio.phicomm,n1.bin",
               "lib/firmware/brcm/brcmfmac43455-sdio.phicomm,n1.clm_blob",
