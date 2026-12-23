@@ -220,6 +220,7 @@ jobs:
         run: make download -j8
 
       - name: Compile
+        if: inputs.rootfs_run_id == ''
         working-directory: firmware
         run: |
           set -o pipefail
