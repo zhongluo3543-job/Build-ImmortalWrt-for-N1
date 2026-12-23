@@ -90,7 +90,7 @@ jobs:
         if: env.PACKAGED_STATUS == 'success'
         uses: ophub/upload-to-releases@main
         with:
-          tag: kernel_n1
+          tag: kernel_flippy
           artifacts: ${{ env.PACKAGED_OUTPUTPATH }}/*
           allow_updates: true
           remove_artifacts: false
@@ -285,7 +285,7 @@ jobs:
           openwrt_board: s905d
           openwrt_kernel: ${{ inputs.kernel || '6.18.y' }}
           kernel_repo: ${{ github.repository }}
-          kernel_usage: n1
+          kernel_usage: flippy
 
       - name: Verify N1 image kernel modules and Wi-Fi firmware
         if: env.PACKAGED_STATUS == 'success'
