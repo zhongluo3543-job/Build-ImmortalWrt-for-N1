@@ -17,6 +17,28 @@
 如果仓库或组织禁用了 Actions 的写权限，需要在仓库设置中允许
 工作流写入仓库内容，否则 Releases 发布步骤会失败。
 
+## 标准构建流程
+
+工作流：Actions → Build ImmortalWrt for N1 → Run workflow。
+
+默认执行完整构建，按顺序完成：
+1. 检查 N1 内核补丁能否干净应用到当前 unifreq/linux-6.18.y 主线源码；检查失败立即停止。
+2. 编译 N1 专用 Flippy 内核，并检查内核构建状态。
+3. 编译 ImmortalWrt ARM64 rootfs，收集配置、源码版本、软件包清单和构建日志。
+4. 将本次构建的内核包与 rootfs 组合成 N1 镜像。
+5. 挂载最终镜像，验证内核系列、驱动模块、USB 网卡支持和 N1 无线固件。
+6. 生成 SHA256SUMS，上传 Actions artifact，并发布 GitHub Release。
+
+手动运行参数：
+- `source_ref`：ImmortalWrt 源码分支/标签，默认 `openwrt-25.12`。
+- `honk_package`：需要时填写实际 Honk LuCI 包名；留空自动检测唯一候选。
+- `kernel`：N1 内核系列，默认 `6.18.y`。
+- `rootfs_run_id`：正常完整构建必须留空。只有在 rootfs 已经成功构建、且只想重新编译内核并重新打包时，才填写之前成功运行的 Actions Run ID。
+
+快速重打包模式会复用指定运行的 rootfs，不会重新编译 ImmortalWrt 软件包；它仍会重新构建 N1 内核并重新执行镜像验证。不要把失败运行或缺少 `n1-rootfs`、`n1-build-info` artifacts 的运行 ID 填进去。
+
+内核补丁验证是强制步骤。即使上游构建脚本把补丁应用失败当作警告，前置检查也会阻止工作流继续，避免出现“Actions 成功但补丁未进入内核”的假成功。
+
 ## 默认网络
 
 - 板载 eth0：LAN，192.168.3.1。
