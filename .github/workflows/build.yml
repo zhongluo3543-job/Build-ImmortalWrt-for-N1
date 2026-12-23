@@ -18,9 +18,14 @@ on:
         type: choice
         options:
           - 6.18.y
+      rootfs_run_id:
+        description: "复用已有 rootfs 的 Actions Run ID；留空则完整编译 ImmortalWrt"
+        required: false
+        default: ""
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: n1-${{ github.ref }}
@@ -69,6 +74,7 @@ jobs:
             n1-kernel-${{ inputs.kernel || '6.18.y' }}-
 
       - name: Compile N1 kernel with board-specific brcmfmac fix
+        if: inputs.rootfs_run_id == ''
         uses: ophub/amlogic-s9xxx-armbian@main
         with:
           build_target: kernel
@@ -114,6 +120,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Checkout ImmortalWrt
+        if: inputs.rootfs_run_id == ''
         uses: actions/checkout@v4
         with:
           repository: immortalwrt/immortalwrt
@@ -121,6 +128,7 @@ jobs:
           path: firmware
 
       - name: Install dependencies
+        if: inputs.rootfs_run_id == ''
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -134,6 +142,7 @@ jobs:
           mkdir -p firmware/dl firmware/.ccache build-info
 
       - name: Restore downloads
+        if: inputs.rootfs_run_id == ''
         uses: actions/cache@v4
         with:
           path: firmware/dl
@@ -143,6 +152,7 @@ jobs:
             n1-dl-${{ runner.os }}-
 
       - name: Restore compiler cache
+        if: inputs.rootfs_run_id == ''
         uses: actions/cache@v4
         with:
           path: firmware/.ccache
@@ -151,6 +161,7 @@ jobs:
             n1-ccache-${{ runner.os }}-${{ inputs.source_ref || 'openwrt-25.12' }}-
 
       - name: Prepare packages
+        if: inputs.rootfs_run_id == ''
         working-directory: firmware
         run: |
           # Register small-package as a real OpenWrt feed before feed update/install.
@@ -175,9 +186,11 @@ jobs:
             package/luci-theme-argon
 
       - name: Patch Amlogic installer
+        if: inputs.rootfs_run_id == ''
         run: python3 scripts/patch-amlogic-installer.py
 
       - name: Configure
+        if: inputs.rootfs_run_id == ''
         env:
           HONK_PACKAGE: ${{ inputs.honk_package || '' }}
         run: |
@@ -203,6 +216,7 @@ jobs:
           cp firmware/.config build-info/firmware.config
 
       - name: Download sources
+        if: inputs.rootfs_run_id == ''
         working-directory: firmware
         run: make download -j8
 
@@ -214,6 +228,7 @@ jobs:
           make -j1 2>&1 | tee ../build-info/build.log
 
       - name: Collect root filesystem
+        if: inputs.rootfs_run_id == ''
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -270,12 +285,27 @@ jobs:
           PY
 
       - name: Upload root filesystem artifact
+        if: inputs.rootfs_run_id == ''
         uses: actions/upload-artifact@v4
         with:
           name: n1-rootfs
           path: rootfs/*rootfs.tar.gz
           if-no-files-found: error
           retention-days: 7
+
+      - name: Download existing rootfs and build metadata
+        if: inputs.rootfs_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROOTFS_RUN_ID: ${{ inputs.rootfs_run_id }}
+        run: |
+          mkdir -p rootfs build-info
+          gh run download "$ROOTFS_RUN_ID" --repo "${GITHUB_REPOSITORY}" --name n1-rootfs --dir rootfs
+          gh run download "$ROOTFS_RUN_ID" --repo "${GITHUB_REPOSITORY}" --name n1-build-info --dir build-info
+          test -n "$(find rootfs -maxdepth 1 -name '*rootfs.tar.gz' -print -quit)"
+          for f in firmware.config immortalwrt.commit honk.commit small-package.commit honk-packages.txt; do
+            test -s "build-info/$f" || { echo "Missing build metadata: $f"; exit 1; }
+          done
 
       - name: Package N1 image
         id: pack
