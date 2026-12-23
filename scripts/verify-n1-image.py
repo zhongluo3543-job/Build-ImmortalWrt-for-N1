@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory(prefix="n1-image-check-") as tmp:
         if not release.is_file():
             raise SystemExit("Final image is missing /etc/ophub-release")
         release_text = release.read_text(errors="replace")
-        if "KERNEL_TAGS='n1'" not in release_text:
+        if "KERNEL_TAGS='flippy'" not in release_text:
             raise SystemExit("Final image does not use the project-built N1 kernel")
         kernel_line = next(
             (line for line in release_text.splitlines()
