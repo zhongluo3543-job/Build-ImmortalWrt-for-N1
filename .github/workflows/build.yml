@@ -43,6 +43,18 @@ jobs:
       - name: Checkout project and N1 kernel patch
         uses: actions/checkout@v4
 
+      - name: Validate N1 kernel patch against upstream source
+        run: |
+          set -euo pipefail
+          patch_file="$GITHUB_WORKSPACE/kernel-patch/n1/linux-6.18.y-main/950-brcmfmac-disable-dump-survey-on-phicomm-n1.patch"
+          test -s "$patch_file"
+          git clone --depth 1 --branch main https://github.com/unifreq/linux-6.18.y.git /tmp/n1-kernel-source
+          git -C /tmp/n1-kernel-source apply --check "$patch_file"
+          git -C /tmp/n1-kernel-source apply "$patch_file"
+          grep -Fq '!of_machine_is_compatible("phicomm,n1")' \
+            /tmp/n1-kernel-source/drivers/net/wireless/broadcom/brcm80211/brcmfmac/cfg80211.c
+          echo "N1 brcmfmac dump_survey patch validated and applied cleanly."
+
       - name: Prepare kernel build environment
         run: |
           sudo apt-get update
@@ -90,6 +102,13 @@ jobs:
           delete_source: true
           docker_hostpath: /builder
           docker_image: ophub/armbian-resolute:arm64
+
+      - name: Verify N1 kernel build status
+        run: |
+          test "${PACKAGED_STATUS:-}" = success || {
+            echo "N1 kernel build did not report success (PACKAGED_STATUS=${PACKAGED_STATUS:-unset})"
+            exit 1
+          }
 
       - name: Publish N1 kernel archive
         if: env.PACKAGED_STATUS == 'success'
