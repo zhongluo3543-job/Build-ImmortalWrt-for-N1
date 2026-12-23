@@ -74,7 +74,6 @@ jobs:
             n1-kernel-${{ inputs.kernel || '6.18.y' }}-
 
       - name: Compile N1 kernel with board-specific brcmfmac fix
-        if: inputs.rootfs_run_id == ''
         uses: ophub/amlogic-s9xxx-armbian@main
         with:
           build_target: kernel
